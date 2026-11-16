@@ -1,6 +1,9 @@
 import { createI18n } from 'vue-i18n'
 
-type LocaleCode = 'en' | 'zh'
+// zh-HK is generated from zh (frontend/i18n-tools/gen-zh-hk-locale.py, OpenCC);
+// ja / es / ru translate the user-facing modules and reuse en for the rest.
+// The backend only distinguishes zh* vs everything else (English).
+type LocaleCode = 'en' | 'zh' | 'zh-HK' | 'ja' | 'es' | 'ru'
 
 type LocaleMessages = Record<string, any>
 
@@ -9,11 +12,15 @@ const DEFAULT_LOCALE: LocaleCode = 'en'
 
 const localeLoaders: Record<LocaleCode, () => Promise<{ default: LocaleMessages }>> = {
   en: () => import('./locales/en'),
-  zh: () => import('./locales/zh')
+  zh: () => import('./locales/zh'),
+  'zh-HK': () => import('./locales/zh-HK'),
+  ja: () => import('./locales/ja'),
+  es: () => import('./locales/es'),
+  ru: () => import('./locales/ru')
 }
 
 function isLocaleCode(value: string): value is LocaleCode {
-  return value === 'en' || value === 'zh'
+  return Object.prototype.hasOwnProperty.call(localeLoaders, value)
 }
 
 function getDefaultLocale(): LocaleCode {
@@ -24,7 +31,12 @@ function getDefaultLocale(): LocaleCode {
 
   const browserLang = navigator.language.toLowerCase()
   if (browserLang.startsWith('zh')) {
-    return 'zh'
+    return /^zh-(hk|mo|tw|hant)/.test(browserLang) ? 'zh-HK' : 'zh'
+  }
+  for (const code of ['ja', 'es', 'ru'] as const) {
+    if (browserLang.startsWith(code)) {
+      return code
+    }
   }
 
   return DEFAULT_LOCALE
@@ -93,7 +105,11 @@ export function getLocale(): LocaleCode {
 
 export const availableLocales = [
   { code: 'en', name: 'English', flag: '🇺🇸' },
-  { code: 'zh', name: '中文', flag: '🇨🇳' }
+  { code: 'zh', name: '中文', flag: '🇨🇳' },
+  { code: 'zh-HK', name: '繁體中文', flag: '🇭🇰' },
+  { code: 'ja', name: '日本語', flag: '🇯🇵' },
+  { code: 'es', name: 'Español', flag: '🇪🇸' },
+  { code: 'ru', name: 'Русский', flag: '🇷🇺' }
 ] as const
 
 export default i18n
