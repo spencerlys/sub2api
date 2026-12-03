@@ -5,13 +5,14 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 
 	"golang.org/x/net/http/httpguts"
 )
 
-// 请求头覆写（header override）：对 Anthropic / OpenAI / Kimi / Zhipu / DeepSeek
-// 平台的 api_key 账号，以及 Grok 平台的 api_key / oauth 账号生效。
+// 请求头覆写（header override）：对除 Anthropic Bedrock 外的全部具体平台账号生效
+// （动态身份变量展开仅对 api_key 账号生效）。
 // 管理员在账号上配置一组 header name -> value，转发到上游前用配置值覆盖同名请求头
 // （匹配不区分大小写）；value 为空的条目视为"未填写"，不参与覆盖。
 const (
@@ -71,21 +72,16 @@ func isHeaderOverrideBlockedName(lowerName string) bool {
 }
 
 // IsHeaderOverrideEligible 报告账号类型是否支持请求头覆写。
-// Anthropic / OpenAI / Kimi / Zhipu / DeepSeek 仅开放 api_key 账号；
-// Grok 额外开放 oauth 账号——
-// 订阅流量改发自定义转发地址时，通常需要补充中间层要求的准入头。
+// 对除 Anthropic Bedrock 外的全部具体平台账号开放静态请求头覆写；
+// {{...}} 身份变量展开仍由 supportsHeaderOverrideVariables() 限制为 api_key 账号。
 func (a *Account) IsHeaderOverrideEligible() bool {
 	if a == nil {
 		return false
 	}
-	switch {
-	case a.Platform == PlatformAnthropic, a.Platform == PlatformOpenAI, IsMultiProtocolAPIKeyProvider(a.Platform):
-		return a.Type == AccountTypeAPIKey
-	case a.Platform == PlatformGrok:
-		return a.Type == AccountTypeAPIKey || a.Type == AccountTypeOAuth
-	default:
+	if !domain.IsConcretePlatform(a.Platform) {
 		return false
 	}
+	return a.Type != "" && a.Type != AccountTypeBedrock && !a.IsBedrock()
 }
 
 // IsHeaderOverrideEnabled 报告账号是否启用了请求头覆写。

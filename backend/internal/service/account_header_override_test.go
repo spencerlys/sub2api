@@ -20,34 +20,39 @@ func headerOverrideTestAccount(platform, accountType string, credentials map[str
 }
 
 func TestIsHeaderOverrideEligible(t *testing.T) {
-	tests := []struct {
+	concretePlatforms := []string{
+		PlatformAnthropic, PlatformOpenAI, PlatformGemini, PlatformAntigravity, PlatformGrok,
+		PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo,
+		PlatformTypeSafe, PlatformCommandCode, PlatformCline,
+	}
+	eligibleTypes := []string{
+		AccountTypeAPIKey, AccountTypeOAuth, AccountTypeSetupToken,
+		AccountTypeUpstream, AccountTypeServiceAccount,
+	}
+	for _, platform := range concretePlatforms {
+		for _, accType := range eligibleTypes {
+			t.Run(platform+"/"+accType, func(t *testing.T) {
+				acc := headerOverrideTestAccount(platform, accType, nil)
+				require.True(t, acc.IsHeaderOverrideEligible())
+			})
+		}
+	}
+
+	ineligible := []struct {
 		name     string
 		platform string
 		accType  string
-		want     bool
 	}{
-		{"anthropic apikey", PlatformAnthropic, AccountTypeAPIKey, true},
-		{"openai apikey", PlatformOpenAI, AccountTypeAPIKey, true},
-		{"kimi apikey", PlatformKimi, AccountTypeAPIKey, true},
-		{"zhipu apikey", PlatformZhipu, AccountTypeAPIKey, true},
-		{"deepseek apikey", PlatformDeepseek, AccountTypeAPIKey, true},
-		{"opencode go apikey", PlatformOpenCodeGo, AccountTypeAPIKey, true},
-		{"anthropic oauth", PlatformAnthropic, AccountTypeOAuth, false},
-		{"openai oauth", PlatformOpenAI, AccountTypeOAuth, false},
-		{"kimi oauth", PlatformKimi, AccountTypeOAuth, false},
-		{"zhipu oauth", PlatformZhipu, AccountTypeOAuth, false},
-		{"deepseek oauth", PlatformDeepseek, AccountTypeOAuth, false},
-		{"opencode go oauth", PlatformOpenCodeGo, AccountTypeOAuth, false},
-		{"gemini apikey", PlatformGemini, AccountTypeAPIKey, false},
-		{"grok apikey", PlatformGrok, AccountTypeAPIKey, true},
-		{"grok oauth", PlatformGrok, AccountTypeOAuth, true},
-		{"antigravity apikey", PlatformAntigravity, AccountTypeAPIKey, false},
-		{"anthropic bedrock", PlatformAnthropic, AccountTypeBedrock, false},
+		{"anthropic bedrock", PlatformAnthropic, AccountTypeBedrock},
+		{"empty type", PlatformAnthropic, ""},
+		{"composite apikey", PlatformComposite, AccountTypeAPIKey},
+		{"unknown platform", "bogus", AccountTypeAPIKey},
+		{"empty platform", "", AccountTypeAPIKey},
 	}
-	for _, tt := range tests {
+	for _, tt := range ineligible {
 		t.Run(tt.name, func(t *testing.T) {
 			acc := headerOverrideTestAccount(tt.platform, tt.accType, nil)
-			require.Equal(t, tt.want, acc.IsHeaderOverrideEligible())
+			require.False(t, acc.IsHeaderOverrideEligible())
 		})
 	}
 
@@ -72,11 +77,19 @@ func TestIsHeaderOverrideEnabled(t *testing.T) {
 		credKeyHeaderOverrideEnabled: false,
 	}).IsHeaderOverrideEnabled())
 
-	// 不符合平台/类型条件时即使配置了 true 也不启用
-	require.False(t, headerOverrideTestAccount(PlatformAnthropic, AccountTypeOAuth, map[string]any{
+	// 除 Bedrock 外 Concrete 平台即使非 api_key 也可启用静态请求头覆写
+	require.True(t, headerOverrideTestAccount(PlatformAnthropic, AccountTypeOAuth, map[string]any{
 		credKeyHeaderOverrideEnabled: true,
 	}).IsHeaderOverrideEnabled())
-	require.False(t, headerOverrideTestAccount(PlatformGemini, AccountTypeAPIKey, map[string]any{
+	require.True(t, headerOverrideTestAccount(PlatformGemini, AccountTypeAPIKey, map[string]any{
+		credKeyHeaderOverrideEnabled: true,
+	}).IsHeaderOverrideEnabled())
+
+	// Bedrock 及未登记平台即使配置了 true 也不启用
+	require.False(t, headerOverrideTestAccount(PlatformAnthropic, AccountTypeBedrock, map[string]any{
+		credKeyHeaderOverrideEnabled: true,
+	}).IsHeaderOverrideEnabled())
+	require.False(t, headerOverrideTestAccount("unknown", AccountTypeAPIKey, map[string]any{
 		credKeyHeaderOverrideEnabled: true,
 	}).IsHeaderOverrideEnabled())
 }
@@ -174,13 +187,13 @@ func TestApplyHeaderOverridesNoOpPaths(t *testing.T) {
 		return h
 	}
 
-	// OAuth 账号：即使配置了覆写也不生效
-	oauth := headerOverrideTestAccount(PlatformAnthropic, AccountTypeOAuth, map[string]any{
+	// Bedrock 账号：即使配置了覆写也不生效
+	bedrock := headerOverrideTestAccount(PlatformAnthropic, AccountTypeBedrock, map[string]any{
 		credKeyHeaderOverrideEnabled: true,
 		credKeyHeaderOverrides:       map[string]any{"user-agent": "hacked"},
 	})
 	h := baseline()
-	oauth.ApplyHeaderOverrides(context.Background(), h)
+	bedrock.ApplyHeaderOverrides(context.Background(), h)
 	require.Equal(t, "orig", h.Get("User-Agent"))
 
 	// 未启用开关

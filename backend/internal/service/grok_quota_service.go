@@ -53,8 +53,9 @@ type GrokQuotaService struct {
 	accountRepo    AccountRepository
 	proxyRepo      ProxyRepository
 	tokenProvider  *GrokTokenProvider
-	httpUpstream   HTTPUpstream
-	usageLogRepo   UsageLogRepository
+	httpUpstream        HTTPUpstream
+	tlsFPProfileService *TLSFingerprintProfileService
+	usageLogRepo        UsageLogRepository
 	settingService *SettingService
 	cfg            *config.Config
 	probeFlight    singleflight.Group
@@ -86,6 +87,17 @@ func (s *GrokQuotaService) SetSettingService(settingService *SettingService) {
 	if s != nil {
 		s.settingService = settingService
 	}
+}
+
+// SetTLSFingerprintProfileService 注入 TLS 指纹解析服务。
+func (s *GrokQuotaService) SetTLSFingerprintProfileService(svc *TLSFingerprintProfileService) {
+	if s != nil {
+		s.tlsFPProfileService = svc
+	}
+}
+
+func (s *GrokQuotaService) doGrokQuotaUpstream(req *http.Request, proxyURL string, account *Account, concurrency int) (*http.Response, error) {
+	return doUpstreamWithAccountTLS(s.httpUpstream, s.tlsFPProfileService, req, proxyURL, account, concurrency)
 }
 
 // QueryQuota combines xAI billing data with an active quota-header probe for
@@ -174,7 +186,7 @@ func (s *GrokQuotaService) probeUsage(ctx context.Context, accountID int64) (*Gr
 	// 探测请求与真实转发保持同一套账号级请求头覆写，避免探测通过但转发失败。
 	account.ApplyHeaderOverrides(req.Context(), req.Header)
 
-	resp, err := s.httpUpstream.Do(req, proxyURL, account.ID, maxInt(account.Concurrency, 1))
+	resp, err := s.doGrokQuotaUpstream(req, proxyURL, account, maxInt(account.Concurrency, 1))
 	if err != nil {
 		return nil, infraerrors.Newf(http.StatusBadGateway, "GROK_QUOTA_PROBE_REQUEST_FAILED", "upstream probe failed: %v", err)
 	}
@@ -398,7 +410,7 @@ func (s *GrokQuotaService) fetchBilling(
 		xai.ApplyCLIBillingHeaders(req, token)
 		// billing 探测与真实转发保持同一套账号级请求头覆写。
 		account.ApplyHeaderOverrides(req.Context(), req.Header)
-		resp, requestErr := s.httpUpstream.Do(req, proxyURL, account.ID, maxInt(account.Concurrency, 2))
+		resp, requestErr := s.doGrokQuotaUpstream(req, proxyURL, account, maxInt(account.Concurrency, 2))
 
 		statusCode := 0
 		var bodyBytes []byte

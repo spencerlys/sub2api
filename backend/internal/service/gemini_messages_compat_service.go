@@ -64,6 +64,7 @@ type GeminiMessagesCompatService struct {
 	tokenProvider             *GeminiTokenProvider
 	rateLimitService          *RateLimitService
 	httpUpstream              HTTPUpstream
+	tlsFPProfileService       *TLSFingerprintProfileService
 	antigravityGatewayService *AntigravityGatewayService
 	cfg                       *config.Config
 	responseHeaderFilter      *responseheaders.CompiledHeaderFilter
@@ -104,6 +105,22 @@ func NewGeminiMessagesCompatService(
 		cfg:                       cfg,
 		responseHeaderFilter:      compileResponseHeaderFilter(cfg),
 	}
+}
+
+// SetTLSFingerprintProfileService 注入全平台 TLS 指纹解析服务。
+func (s *GeminiMessagesCompatService) SetTLSFingerprintProfileService(svc *TLSFingerprintProfileService) {
+	if s != nil {
+		s.tlsFPProfileService = svc
+	}
+}
+
+func (s *GeminiMessagesCompatService) doGeminiUpstream(req *http.Request, proxyURL string, account *Account) (*http.Response, error) {
+	concurrency := 0
+	if account != nil {
+		account.ApplyHeaderOverrides(req.Context(), req.Header)
+		concurrency = account.Concurrency
+	}
+	return doUpstreamWithAccountTLS(s.httpUpstream, s.tlsFPProfileService, req, proxyURL, account, concurrency)
 }
 
 // GetTokenProvider returns the token provider for OAuth accounts
@@ -738,7 +755,7 @@ func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Contex
 		}
 		requestIDHeader = idHeader
 
-		resp, err = s.httpUpstream.Do(upstreamReq, proxyURL, account.ID, account.Concurrency)
+		resp, err = s.doGeminiUpstream(upstreamReq, proxyURL, account)
 		if err != nil {
 			return nil, s.handleUpstreamTransportError(ctx, c, account, err)
 		}
@@ -1295,7 +1312,7 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 		}
 		requestIDHeader = idHeader
 
-		resp, err = s.httpUpstream.Do(upstreamReq, proxyURL, account.ID, account.Concurrency)
+		resp, err = s.doGeminiUpstream(upstreamReq, proxyURL, account)
 		if err != nil {
 			transportErr := s.handleUpstreamTransportError(ctx, c, account, err)
 			// countTokens 不因上游链路故障而失败：本地估算兜底，不换号。

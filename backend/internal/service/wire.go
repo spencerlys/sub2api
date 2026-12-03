@@ -272,9 +272,15 @@ func ProvideAccountTestService(
 	cfg *config.Config,
 	tlsFPProfileService *TLSFingerprintProfileService,
 	openAIGatewayService *OpenAIGatewayService,
+	geminiMessagesCompatService *GeminiMessagesCompatService,
 	settingService *SettingService,
 	pluginManager *PluginManager,
 ) *AccountTestService {
+	openAIGatewayService.SetTLSFingerprintProfileService(tlsFPProfileService)
+	antigravityGatewayService.SetTLSFingerprintProfileService(tlsFPProfileService)
+	if geminiMessagesCompatService != nil {
+		geminiMessagesCompatService.SetTLSFingerprintProfileService(tlsFPProfileService)
+	}
 	service := NewAccountTestService(
 		accountRepo,
 		geminiTokenProvider,
@@ -300,9 +306,11 @@ func ProvideGrokQuotaService(
 	cfg *config.Config,
 	usageLogRepo UsageLogRepository,
 	settingService *SettingService,
+	tlsFPProfileService *TLSFingerprintProfileService,
 ) *GrokQuotaService {
 	service := NewGrokQuotaService(accountRepo, proxyRepo, tokenProvider, httpUpstream, cfg, usageLogRepo)
 	service.SetSettingService(settingService)
+	service.SetTLSFingerprintProfileService(tlsFPProfileService)
 	return service
 }
 

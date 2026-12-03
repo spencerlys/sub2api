@@ -226,10 +226,19 @@ describe('BulkEditAccountModal', () => {
     expect(wrapper.find('#bulk-edit-header-override-enabled').exists()).toBe(true)
   })
 
-  it.each(['kimi', 'zhipu', 'deepseek', 'minimax'])('目标为 %s OAuth 时不展示请求头覆写', (platform) => {
+  it.each(['kimi', 'zhipu', 'deepseek', 'minimax'])('目标为 %s OAuth 时也展示静态请求头覆写', (platform) => {
     const wrapper = mountModal({
       selectedPlatforms: [platform],
       selectedTypes: ['oauth']
+    })
+
+    expect(wrapper.find('#bulk-edit-header-override-enabled').exists()).toBe(true)
+  })
+
+  it('目标含 Bedrock 时不展示请求头覆写', () => {
+    const wrapper = mountModal({
+      selectedPlatforms: ['anthropic'],
+      selectedTypes: ['bedrock']
     })
 
     expect(wrapper.find('#bulk-edit-header-override-enabled').exists()).toBe(false)

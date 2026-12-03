@@ -150,8 +150,9 @@ type AntigravityGatewayService struct {
 	accountRepo       AccountRepository
 	tokenProvider     *AntigravityTokenProvider
 	rateLimitService  *RateLimitService
-	httpUpstream      HTTPUpstream
-	settingService    *SettingService
+	httpUpstream        HTTPUpstream
+	tlsFPProfileService *TLSFingerprintProfileService
+	settingService      *SettingService
 	cache             GatewayCache // 用于模型级限流时清除粘性会话绑定
 	schedulerSnapshot *SchedulerSnapshotService
 	internal500Cache  Internal500CounterCache // INTERNAL 500 渐进惩罚计数器
@@ -193,6 +194,29 @@ func NewAntigravityGatewayService(
 		schedulerSnapshot: schedulerSnapshot,
 		internal500Cache:  internal500Cache,
 	}
+}
+
+// SetTLSFingerprintProfileService 注入全平台 TLS 指纹解析服务。
+func (s *AntigravityGatewayService) SetTLSFingerprintProfileService(svc *TLSFingerprintProfileService) {
+	if s != nil {
+		s.tlsFPProfileService = svc
+	}
+}
+
+func (s *AntigravityGatewayService) doAntigravityUpstream(req *http.Request, proxyURL string, account *Account) (*http.Response, error) {
+	return s.doAntigravityUpstreamWith(s.httpUpstream, req, proxyURL, account)
+}
+
+func (s *AntigravityGatewayService) doAntigravityUpstreamWith(upstream HTTPUpstream, req *http.Request, proxyURL string, account *Account) (*http.Response, error) {
+	if upstream == nil {
+		upstream = s.httpUpstream
+	}
+	concurrency := 0
+	if account != nil {
+		account.ApplyHeaderOverrides(req.Context(), req.Header)
+		concurrency = account.Concurrency
+	}
+	return doUpstreamWithAccountTLS(upstream, s.tlsFPProfileService, req, proxyURL, account, concurrency)
 }
 
 // GetTokenProvider 返回 token provider

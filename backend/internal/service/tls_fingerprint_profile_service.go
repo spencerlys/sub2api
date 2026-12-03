@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"math/rand/v2"
+	"net/http"
 	"sync"
 	"time"
 
@@ -174,8 +175,10 @@ func (s *TLSFingerprintProfileService) getRandomProfile() *tlsfingerprint.Profil
 //  1. 未启用 TLS 指纹 → 返回 nil（不伪装）
 //  2. 启用 + 绑定了 profile_id → 从缓存查找对应 profile
 //  3. 启用 + 未绑定或找不到 → 返回空 Profile（使用代码内置默认值）
+// ResolveTLSProfile 解析账号应使用的 TLS 指纹 Profile。
+// 若服务或账号为 nil、或账号未启用 TLS 指纹，返回 nil（调用方走常规 Do 请求）。
 func (s *TLSFingerprintProfileService) ResolveTLSProfile(account *Account) *tlsfingerprint.Profile {
-	if account == nil || !account.IsTLSFingerprintEnabled() {
+	if s == nil || account == nil || !account.IsTLSFingerprintEnabled() {
 		return nil
 	}
 	id := account.GetTLSFingerprintProfileID()
@@ -256,4 +259,24 @@ func (s *TLSFingerprintProfileService) invalidateAndNotify(ctx context.Context) 
 			logger.LegacyPrintf("service.tls_fp_profile", "[TLSFPProfileService] Failed to notify cache update: %v", err)
 		}
 	}
+}
+
+// doUpstreamWithAccountTLS 根据账号 TLS 指纹开关决定走 DoWithTLS 或普通 Do。
+// 当 tlsSvc 为 nil 或账号未启用 TLS 指纹时，直接回退到 httpUpstream.Do。
+func doUpstreamWithAccountTLS(
+	httpUpstream HTTPUpstream,
+	tlsSvc *TLSFingerprintProfileService,
+	req *http.Request,
+	proxyURL string,
+	account *Account,
+	concurrency int,
+) (*http.Response, error) {
+	var accountID int64
+	if account != nil {
+		accountID = account.ID
+	}
+	if profile := tlsSvc.ResolveTLSProfile(account); profile != nil {
+		return httpUpstream.DoWithTLS(req, proxyURL, accountID, concurrency, profile)
+	}
+	return httpUpstream.Do(req, proxyURL, accountID, concurrency)
 }

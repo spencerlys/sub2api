@@ -66,11 +66,23 @@ function legacySupportsResponses(platform: string): boolean {
 }
 
 function legacyHeaderOverride(platform: string, type: string): boolean {
-  if (['anthropic', 'openai', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline'].includes(platform)) {
-    return type === 'apikey'
-  }
-  if (platform === 'grok') return type === 'apikey' || type === 'oauth'
-  return false
+  const concretePlatforms = [
+    'anthropic',
+    'openai',
+    'gemini',
+    'antigravity',
+    'grok',
+    'kimi',
+    'zhipu',
+    'deepseek',
+    'minimax',
+    'opencode_go',
+    'typesafe',
+    'command_code',
+    'cline'
+  ]
+  if (!concretePlatforms.includes(platform)) return false
+  return Boolean(type) && type !== 'bedrock'
 }
 
 function legacyDefaultCNBaseUrl(platform: string, mode: string, protocol: CnApiProtocol = 'chat_completions'): string {
@@ -295,7 +307,8 @@ describe('credentialsBuilder picks up newly registered providers from the catalo
 
     expect(isMultiProtocolApiKeyPlatform('acme_router')).toBe(true)
     expect(isHeaderOverrideCapable('acme_router', 'apikey')).toBe(true)
-    expect(isHeaderOverrideCapable('acme_router', 'oauth')).toBe(false)
+    expect(isHeaderOverrideCapable('acme_router', 'oauth')).toBe(true)
+    expect(isHeaderOverrideCapable('acme_router', 'bedrock')).toBe(false)
     expect(cnSupportsNativeResponses('acme_router')).toBe(false)
     expect(providerNativeProtocols('acme_router')).toEqual(['chat_completions', 'anthropic'])
     expect(providerRoutesByModel('acme_router')).toBe(true)

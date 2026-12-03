@@ -6,6 +6,21 @@ func (s *OpenAIGatewayService) SetPluginManager(manager *PluginManager) {
 	s.pluginManager = manager
 }
 
+// SetTLSFingerprintProfileService 注入全平台 TLS 指纹解析服务。
+func (s *OpenAIGatewayService) SetTLSFingerprintProfileService(svc *TLSFingerprintProfileService) {
+	if s != nil {
+		s.tlsFPProfileService = svc
+	}
+}
+
+func (s *OpenAIGatewayService) doOpenAIHTTPUpstream(request *http.Request, proxyURL string, account *Account) (*http.Response, error) {
+	concurrency := 0
+	if account != nil {
+		concurrency = account.Concurrency
+	}
+	return doUpstreamWithAccountTLS(s.httpUpstream, s.tlsFPProfileService, request, proxyURL, account, concurrency)
+}
+
 // doOpenAIUpstream 只在 OpenAI OAuth 能力绑定已启用时把真实请求交给插件。
 // 插件返回标准 http.Response，响应解析、错误映射、SSE 和计费仍由现有核心链处理。
 func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL string, account *Account) (*http.Response, error) {
@@ -15,7 +30,7 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 			return response, err
 		}
 	}
-	return s.httpUpstream.Do(request, proxyURL, account.ID, account.Concurrency)
+	return s.doOpenAIHTTPUpstream(request, proxyURL, account)
 }
 
 // doOpenAIAccountTestUpstream 让 OpenAI OAuth 账号测试与真实转发使用同一插件路径。

@@ -185,29 +185,35 @@ describe('openCodeGo protocol rules', () => {
 })
 
 describe('isHeaderOverrideCapable', () => {
-  it('anthropic/openai only support apikey accounts', () => {
-    expect(isHeaderOverrideCapable('anthropic', 'apikey')).toBe(true)
-    expect(isHeaderOverrideCapable('openai', 'apikey')).toBe(true)
-    expect(isHeaderOverrideCapable('anthropic', 'oauth')).toBe(false)
-    expect(isHeaderOverrideCapable('openai', 'oauth')).toBe(false)
-  })
-
-  it('kimi/zhipu/deepseek only support apikey accounts', () => {
-    for (const platform of ['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go']) {
-      expect(isHeaderOverrideCapable(platform, 'apikey')).toBe(true)
-      expect(isHeaderOverrideCapable(platform, 'oauth')).toBe(false)
+  it('supports all concrete platforms for non-bedrock account types', () => {
+    const concretePlatforms = [
+      'anthropic',
+      'openai',
+      'gemini',
+      'antigravity',
+      'grok',
+      'kimi',
+      'zhipu',
+      'deepseek',
+      'minimax',
+      'opencode_go',
+      'typesafe',
+      'command_code',
+      'cline'
+    ]
+    const validTypes = ['apikey', 'oauth', 'setup-token', 'upstream', 'service_account']
+    for (const platform of concretePlatforms) {
+      for (const type of validTypes) {
+        expect(isHeaderOverrideCapable(platform, type), `${platform}/${type}`).toBe(true)
+      }
+      expect(isHeaderOverrideCapable(platform, 'bedrock'), `${platform}/bedrock`).toBe(false)
+      expect(isHeaderOverrideCapable(platform, ''), `${platform}/empty`).toBe(false)
     }
   })
 
-  it('grok supports both apikey and oauth accounts', () => {
-    expect(isHeaderOverrideCapable('grok', 'apikey')).toBe(true)
-    expect(isHeaderOverrideCapable('grok', 'oauth')).toBe(true)
-    expect(isHeaderOverrideCapable('grok', 'bedrock')).toBe(false)
-  })
-
-  it('other platforms are not supported', () => {
-    expect(isHeaderOverrideCapable('gemini', 'apikey')).toBe(false)
-    expect(isHeaderOverrideCapable('antigravity', 'apikey')).toBe(false)
+  it('rejects unknown, empty, and composite platforms', () => {
+    expect(isHeaderOverrideCapable('composite', 'apikey')).toBe(false)
+    expect(isHeaderOverrideCapable('unknown', 'apikey')).toBe(false)
     expect(isHeaderOverrideCapable('', 'apikey')).toBe(false)
   })
 })

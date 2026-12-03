@@ -3,6 +3,7 @@ import {
   BUILTIN_PLATFORM_CATALOG,
   getProviderMode,
   getProviderProfile,
+  isKnownPlatform,
   type ProviderProtocolRule
 } from '@/constants/platformCatalog'
 
@@ -43,15 +44,12 @@ export interface HeaderOverrideRow {
   value: string
 }
 
-/** 请求头覆写资格（与后端 IsHeaderOverrideEligible 保持一致） */
+/** 请求头覆写资格（与后端 IsHeaderOverrideEligible 保持一致：除 Bedrock 外全部具体平台生效） */
 export function isHeaderOverrideCapable(platform: string, type: string): boolean {
-  if (platform === 'anthropic' || platform === 'openai' || isMultiProtocolApiKeyPlatform(platform)) {
-    return type === 'apikey'
+  if (!isKnownPlatform(platform)) {
+    return false
   }
-  if (platform === 'grok') {
-    return type === 'apikey' || type === 'oauth'
-  }
-  return false
+  return Boolean(type) && type !== 'bedrock'
 }
 
 /** 禁止覆写的请求头（与后端 headerOverrideBlockedNames 保持一致） */
