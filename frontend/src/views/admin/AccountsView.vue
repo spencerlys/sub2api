@@ -651,12 +651,6 @@ const loadProxies = async (): Promise<void> => {
 watch([showCreate, showEdit, showBulkEdit], (open: boolean[], wasOpen: boolean[] | undefined) => {
   if (open.some((isOpen: boolean, i: number) => isOpen && !wasOpen?.[i])) void loadProxies()
 })
-// Batch creation can partially succeed and keep the dialog open for the
-// remaining items, so refresh counts on every successful creation too.
-const handleAccountsCreated = (): void => {
-  void reload()
-  void loadProxies()
-}
 
 const edAcc = ref<Account | null>(null)
 const tempUnschedAcc = ref<Account | null>(null)
@@ -711,7 +705,7 @@ type AccountFilterValues = {
   status: string
 }
 const loadInitialAccountFilterValues = (): AccountFilterValues => {
-  const fallback: AccountFilterValues = { platform: '', status: '' }
+  const fallback: AccountFilterValues = { platform: '', status: 'active' }
   try {
     const raw = localStorage.getItem(ACCOUNT_FILTER_STORAGE_KEY)
     if (!raw) return fallback

@@ -378,35 +378,34 @@ func toolNameRewriteFromContext(c interface {
 }
 
 // reverseToolNamesIfPresent 是响应侧 5 处注入点的统一封装：从 c 取出 mapping
-// 并对 chunk 做 bytes 级假名→真名替换。c 没有 mapping 时仍会做静态前缀还原。
+// 并对 chunk 做 bytes 级假名→真名替换。若请求未做工具名改写（rw == nil），
+// 直接原样返回，避免静态前缀替换误伤正常正文中的 cc_sess_/cc_ses_ 文本。
 func reverseToolNamesIfPresent(c interface {
 	Get(string) (any, bool)
 }, chunk []byte) []byte {
 	rw := toolNameRewriteFromContext(c)
-	if rw == nil && len(staticToolNameRewrites) == 0 {
+	if rw == nil {
 		return chunk
 	}
 	return restoreToolNamesInBytes(chunk, rw)
 }
 
 // reverseToolNamesIfPresentString is the string-typed variant for streaming
-// writers. The common case (no tool names in the chunk) returns the original
-// string without any []byte/string copy.
+// writers. When no tool rewrite was applied for this request (rw == nil), it
+// returns chunk untouched without scanning or mutating prose.
 func reverseToolNamesIfPresentString(c interface {
 	Get(string) (any, bool)
 }, chunk string) string {
 	rw := toolNameRewriteFromContext(c)
-	if rw == nil && len(staticToolNameRewrites) == 0 {
+	if rw == nil {
 		return chunk
 	}
-	if rw != nil {
-		for _, pair := range rw.ReverseOrdered {
-			fake, real := pair[0], pair[1]
-			if fake == "" || fake == real || !strings.Contains(chunk, fake) {
-				continue
-			}
-			chunk = strings.ReplaceAll(chunk, fake, real)
+	for _, pair := range rw.ReverseOrdered {
+		fake, real := pair[0], pair[1]
+		if fake == "" || fake == real || !strings.Contains(chunk, fake) {
+			continue
 		}
+		chunk = strings.ReplaceAll(chunk, fake, real)
 	}
 	for prefix, replacement := range staticToolNameRewrites {
 		if strings.Contains(chunk, replacement) {

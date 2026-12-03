@@ -391,10 +391,12 @@ func TestReverseToolNamesStringMatchesBytes(t *testing.T) {
 		require.Equal(t, want, got, "input=%q", in)
 	}
 
-	// mapping 为 nil 时仍要做静态前缀还原。
-	for _, in := range []string{`sessions_a`, `session_b`, `plain`} {
+	// mapping 为 nil 时（未执行工具名改写，如真实 Claude Code 透传请求）不得触发静态前缀替换，
+	// 防止正文或代码中的 cc_sess_/cc_ses_ 被静默篡改。
+	for _, in := range []string{`cc_sess_id`, `cc_ses_token`, `sessions_a`, `session_b`, `plain`} {
 		got := reverseToolNamesIfPresentString(toolRewriteCtxStub{}, in)
-		want := string(reverseToolNamesIfPresent(toolRewriteCtxStub{}, []byte(in)))
-		require.Equal(t, want, got, "input=%q", in)
+		gotBytes := string(reverseToolNamesIfPresent(toolRewriteCtxStub{}, []byte(in)))
+		require.Equal(t, in, got, "nil mapping must not mutate string input=%q", in)
+		require.Equal(t, in, gotBytes, "nil mapping must not mutate bytes input=%q", in)
 	}
 }
