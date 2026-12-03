@@ -3298,7 +3298,7 @@
         <div data-tour="account-form-concurrency">
           <label class="input-label">{{ t('admin.accounts.concurrency') }}</label>
           <input v-model.number="form.concurrency" type="number" min="1" class="input"
-            @input="form.concurrency = Math.max(1, form.concurrency || 1)" />
+            @input="concurrencyTouched = true; form.concurrency = Math.max(1, form.concurrency || 1)" />
         </div>
         <div>
           <label class="input-label">{{ t('admin.accounts.loadFactor') }}</label>
@@ -4862,7 +4862,7 @@ const applyGrokOAuthUpstreamConfig = (credentials: Record<string, unknown>) => {
   }
   applyHeaderOverride(credentials, headerOverrideEnabled.value, headerOverrideRows.value, 'create')
 }
-const interceptWarmupRequests = ref(false)
+const interceptWarmupRequests = ref(true)
 const autoPauseOnExpired = ref(true)
 const openaiPassthroughEnabled = ref(false)
 const openaiPassthroughModelFilterEnabled = ref(false)
@@ -4956,7 +4956,7 @@ const getModelMappingKey = createStableObjectKeyResolver<ModelMapping>('create-m
 const getOpenAICompactModelMappingKey = createStableObjectKeyResolver<ModelMapping>('create-openai-compact-model-mapping')
 const getAntigravityModelMappingKey = createStableObjectKeyResolver<ModelMapping>('create-antigravity-model-mapping')
 const getTempUnschedRuleKey = createStableObjectKeyResolver<TempUnschedRuleForm>('create-temp-unsched-rule')
-const geminiOAuthType = ref<'code_assist' | 'google_one' | 'ai_studio'>('google_one')
+const geminiOAuthType = ref<'code_assist' | 'google_one' | 'ai_studio'>('code_assist')
 const geminiAIStudioOAuthEnabled = ref(false)
 const openAICompactModeOptions = computed(() => [
   { value: 'auto', label: t('admin.accounts.openai.compactModeAuto') },
@@ -5046,23 +5046,23 @@ const showGeminiHelpDialog = ref(false)
 const windowCostEnabled = ref(false)
 const windowCostLimit = ref<number | null>(null)
 const windowCostStickyReserve = ref<number | null>(null)
-const sessionLimitEnabled = ref(false)
-const maxSessions = ref<number | null>(null)
-const sessionIdleTimeout = ref<number | null>(null)
-const rpmLimitEnabled = ref(false)
-const baseRpm = ref<number | null>(null)
+const sessionLimitEnabled = ref(true)
+const maxSessions = ref<number | null>(5)
+const sessionIdleTimeout = ref<number | null>(10)
+const rpmLimitEnabled = ref(true)
+const baseRpm = ref<number | null>(50)
 const rpmStrategy = ref<'tiered' | 'sticky_exempt'>('tiered')
-const rpmStickyBuffer = ref<number | null>(null)
+const rpmStickyBuffer = ref<number | null>(10)
 const userMsgQueueMode = ref('')
 const umqModeOptions = computed(() => [
   { value: '', label: t('admin.accounts.quotaControl.rpmLimit.umqModeOff') },
   { value: 'throttle', label: t('admin.accounts.quotaControl.rpmLimit.umqModeThrottle') },
   { value: 'serialize', label: t('admin.accounts.quotaControl.rpmLimit.umqModeSerialize') },
 ])
-const tlsFingerprintEnabled = ref(false)
+const tlsFingerprintEnabled = ref(true)
 const tlsFingerprintProfileId = ref<number | null>(null)
 const tlsFingerprintProfiles = ref<{ id: number; name: string }[]>([])
-const sessionIdMaskingEnabled = ref(false)
+const sessionIdMaskingEnabled = ref(true)
 const cacheTTLOverrideEnabled = ref(false)
 const cacheTTLOverrideTarget = ref<string>('5m')
 const customBaseUrlEnabled = ref(false)
@@ -5187,6 +5187,33 @@ const tempUnschedPresets = computed(() => [
   }
 ])
 
+const concurrencyTouched = ref(false)
+
+const defaultConcurrencyForAccount = (
+  platform: AccountPlatform,
+  category: string,
+  cnMode: string,
+  openCodeMode: string,
+  agType: string
+): number => {
+  if (platform === 'grok' && category === 'oauth-based') {
+    return 1
+  }
+  if (platform === 'antigravity' && agType === 'upstream') {
+    return 10
+  }
+  if (category === 'oauth-based') {
+    return 5
+  }
+  if (platform === 'opencode_go' && openCodeMode === 'go') {
+    return 5
+  }
+  if ((platform === 'kimi' || platform === 'zhipu') && cnMode === 'coding') {
+    return 5
+  }
+  return 10
+}
+
 const form = reactive({
   name: '',
   notes: '',
@@ -5194,13 +5221,22 @@ const form = reactive({
   type: 'oauth' as AccountType, // Will be 'oauth', 'setup-token', or 'apikey'
   credentials: {} as Record<string, unknown>,
   proxy_id: null as number | null,
-  concurrency: 10,
+  concurrency: 5,
   load_factor: null as number | null,
   priority: 1,
   rate_multiplier: 1,
   group_ids: [] as number[],
   expires_at: null as number | null
 })
+
+watch(
+  [() => form.platform, accountCategory, accountMode, openCodeAccountMode, antigravityAccountType],
+  ([platform, category, cnMode, openCodeMode, agType]) => {
+    if (!concurrencyTouched.value) {
+      form.concurrency = defaultConcurrencyForAccount(platform, category, cnMode, openCodeMode, agType)
+    }
+  }
+)
 
 // Helper to check if current type needs OAuth flow
 const isOAuthFlow = computed(() => {
@@ -5351,7 +5387,9 @@ watch(
       accountCategory.value = 'oauth-based'
       addMethod.value = 'oauth'
       modelRestrictionMode.value = 'mapping'
-      form.concurrency = 1
+      if (!concurrencyTouched.value) {
+        form.concurrency = 1
+      }
       form.load_factor = null
     }
     if (newPlatform !== 'gemini' && newPlatform !== 'anthropic' && accountCategory.value === 'service_account') {
@@ -5374,10 +5412,8 @@ watch(
     vertexLocation.value = 'global'
     vertexAuthMode.value = 'service_account'
     vertexApiKey.value = ''
-    // Reset Anthropic/Antigravity-specific settings when switching to other platforms
-    if (newPlatform !== 'anthropic' && newPlatform !== 'antigravity') {
-      interceptWarmupRequests.value = false
-    }
+    // Reset Anthropic/Antigravity-specific settings when switching platforms
+    interceptWarmupRequests.value = newPlatform === 'anthropic' || newPlatform === 'antigravity'
     if (newPlatform !== 'openai') {
       openaiPassthroughEnabled.value = false
       openaiPassthroughModelFilterEnabled.value = false
@@ -5783,13 +5819,14 @@ const submitCreateAccount = async (payload: CreateAccountRequest) => {
 // Methods
 const resetForm = () => {
   step.value = 1
+  concurrencyTouched.value = false
   form.name = ''
   form.notes = ''
   form.platform = 'anthropic'
   form.type = 'oauth'
   form.credentials = {}
   form.proxy_id = null
-  form.concurrency = 10
+  form.concurrency = 5
   form.load_factor = null
   form.priority = 1
   form.rate_multiplier = 1
@@ -5842,7 +5879,7 @@ const resetForm = () => {
   openAIImageSizeTiers.value = [...OPENAI_IMAGE_SIZE_TIERS]
   grokOAuthCustomBaseUrlEnabled.value = false
   grokOAuthBaseUrl.value = ''
-  interceptWarmupRequests.value = false
+  interceptWarmupRequests.value = true
   autoPauseOnExpired.value = true
   openaiPassthroughEnabled.value = false
   openaiPassthroughModelFilterEnabled.value = false
@@ -5860,21 +5897,21 @@ const resetForm = () => {
   anthropicPassthroughEnabled.value = false
   anthropicAPIKeyAuthScheme.value = 'x_api_key'
   webSearchEmulationMode.value = 'default'
-  // Reset quota control state
+  // Reset quota control state to optimal subscription protection defaults
   windowCostEnabled.value = false
   windowCostLimit.value = null
   windowCostStickyReserve.value = null
-  sessionLimitEnabled.value = false
-  maxSessions.value = null
-  sessionIdleTimeout.value = null
-  rpmLimitEnabled.value = false
-  baseRpm.value = null
+  sessionLimitEnabled.value = true
+  maxSessions.value = 5
+  sessionIdleTimeout.value = 10
+  rpmLimitEnabled.value = true
+  baseRpm.value = 50
   rpmStrategy.value = 'tiered'
-  rpmStickyBuffer.value = null
+  rpmStickyBuffer.value = 10
   userMsgQueueMode.value = ''
-  tlsFingerprintEnabled.value = false
+  tlsFingerprintEnabled.value = true
   tlsFingerprintProfileId.value = null
-  sessionIdMaskingEnabled.value = false
+  sessionIdMaskingEnabled.value = true
   cacheTTLOverrideEnabled.value = false
   cacheTTLOverrideTarget.value = '5m'
   customBaseUrlEnabled.value = false

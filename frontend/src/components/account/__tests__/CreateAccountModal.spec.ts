@@ -967,7 +967,9 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
 
     expect(createAccountMock).toHaveBeenCalledTimes(2)
     for (const [payload] of createAccountMock.mock.calls) {
+      expect(payload.concurrency).toBe(5)
       expect(payload.extra).toEqual({
+        enable_tls_fingerprint: true,
         mixed_scheduling: true,
         allow_overages: true,
         upstream_request_id_header: 'x-trace-id',
@@ -1195,5 +1197,35 @@ describe('CreateAccountModal Vertex API key auth', () => {
     await selectButtonByText(wrapper, 'admin.accounts.vertexLabel')
     expect(wrapper.find('[data-testid="vertex-auth-mode-apikey"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="vertex-api-key-input"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('applies optimal concurrency, TLS fingerprint, and warmup defaults across OAuth, Grok, and API Key accounts', async () => {
+    const wrapper = mountModal()
+    const concurrencyInput = () =>
+      wrapper.get<HTMLInputElement>('[data-tour="account-form-concurrency"] input')
+
+    // Default open: Anthropic OAuth -> concurrency 5
+    expect(Number(concurrencyInput().element.value)).toBe(5)
+
+    // Switch to Grok OAuth -> concurrency 1
+    await selectButtonByText(wrapper, 'Grok')
+    expect(Number(concurrencyInput().element.value)).toBe(1)
+
+    // Switch to Anthropic API Key -> concurrency 10 + TLS fingerprint + warmup interception on by default
+    await selectButtonByText(wrapper, 'Anthropic')
+    await selectButtonByText(wrapper, 'admin.accounts.claudeConsole')
+    expect(Number(concurrencyInput().element.value)).toBe(10)
+
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('anthropic console')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-ant-api')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    const payload = createAccountMock.mock.calls[0]?.[0]
+    expect(payload?.concurrency).toBe(10)
+    expect(payload?.extra?.enable_tls_fingerprint).toBe(true)
+    expect(payload?.credentials?.intercept_warmup_requests).toBe(true)
+    wrapper.unmount()
   })
 })

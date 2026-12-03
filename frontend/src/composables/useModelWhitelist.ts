@@ -32,7 +32,8 @@ export const claudeModels = [
   'claude-3-7-sonnet-20250219',
   'claude-sonnet-4-20250514', 'claude-opus-4-20250514',
   'claude-opus-4-1-20250805',
-  'claude-sonnet-4-5-20250929', 'claude-haiku-4-5-20251001',
+  'claude-sonnet-4-5', 'claude-sonnet-4-5-20250929',
+  'claude-haiku-4-5', 'claude-haiku-4-5-20251001',
   'claude-opus-4-5-20251101',
   'claude-opus-4-6',
   'claude-opus-4-7',
@@ -71,7 +72,9 @@ const geminiModels = [
   'gemini-3.7-flash',
   'gemini-3.8-flash',
   'gemini-4-argon',
-  'gemini-4-carbon'
+  'gemini-4-carbon',
+  'gemini-4-hydrogen',
+  'gemini-4-neon'
 ]
 
 // Antigravity 官方支持的模型（精确匹配）
@@ -237,11 +240,12 @@ const yiModels = [
 
 // Moonshot/Kimi
 const moonshotModels = [
+  'kimi-k3.1-pro', 'kimi-k3.1-pro-highspeed',
   'k3.1-pro', 'k3.1-pro-highspeed',
-  'moonshot-v1-8k', 'moonshot-v1-32k', 'moonshot-v1-128k',
-  'kimi-latest',
+  'kimi-k3', 'kimi-k2.5', 'kimi-k2',
   'kimi-for-coding',
-  'kimi-k2'
+  'kimi-latest',
+  'moonshot-v1-8k', 'moonshot-v1-32k', 'moonshot-v1-128k'
 ]
 
 // 字节跳动 豆包
@@ -255,7 +259,8 @@ const doubaoModels = [
 
 // MiniMax
 const minimaxModels = [
-  'MiniMax-M3',
+  'MiniMax-M3.1-flash', 'minimax-m3.1-flash',
+  'MiniMax-M3', 'minimax-m3',
   'MiniMax-M2.7',
   'MiniMax-M2.7-highspeed',
   'MiniMax-M2.5',

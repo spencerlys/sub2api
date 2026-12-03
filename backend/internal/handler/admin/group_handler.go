@@ -217,6 +217,7 @@ func sanitizeCreateGroupRequestForOwner(req *CreateGroupRequest) bool {
 		MCPXMLInject: req.MCPXMLInject, SupportedModelScopes: req.SupportedModelScopes, ModelAllowlist: req.ModelAllowlist,
 		RPMLimit: req.RPMLimit, RequireOAuthOnly: req.RequireOAuthOnly, RequirePrivacySet: req.RequirePrivacySet,
 		RateMultiplier: 1, IsExclusive: true, SubscriptionType: service.SubscriptionTypeStandard,
+		LongContextPricingEnabled: true,
 	}
 	return true
 }

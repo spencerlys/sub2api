@@ -298,14 +298,24 @@ func (h *GrokOAuthHandler) CreateAccountFromOAuth(c *gin.Context) {
 		name = "Grok OAuth Account"
 	}
 
+	concurrency := req.Concurrency
+	if concurrency <= 0 {
+		concurrency = 1
+	}
+	priority := req.Priority
+	if priority <= 0 {
+		priority = 1
+	}
+
 	account, err := h.adminService.CreateAccount(c.Request.Context(), &service.CreateAccountInput{
 		Name:        name,
 		Platform:    service.PlatformGrok,
 		Type:        service.AccountTypeOAuth,
 		Credentials: credentials,
+		Extra:       map[string]any{"enable_tls_fingerprint": true},
 		ProxyID:     req.ProxyID,
-		Concurrency: req.Concurrency,
-		Priority:    req.Priority,
+		Concurrency: concurrency,
+		Priority:    priority,
 		GroupIDs:    req.GroupIDs,
 	})
 	if err != nil {

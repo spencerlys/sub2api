@@ -268,7 +268,7 @@ func TestSanitizeGroupRequestForOwnerKeepsOnlySafeFields(t *testing.T) {
 	require.True(t, sanitizeCreateGroupRequestForOwner(&create))
 	require.Equal(t, CreateGroupRequest{
 		Name: "g", Description: "d", Platform: service.PlatformAnthropic, RateMultiplier: 1, IsExclusive: true,
-		SubscriptionType: service.SubscriptionTypeStandard, ClaudeCodeOnly: true, RPMLimit: 30,
+		SubscriptionType: service.SubscriptionTypeStandard, LongContextPricingEnabled: true, ClaudeCodeOnly: true, RPMLimit: 30,
 		ModelRouting: map[string][]int64{"a": {1}}, ModelRoutingEnabled: true,
 	}, create)
 	require.Nil(t, create.DailyLimitUSD.ToServiceInput())

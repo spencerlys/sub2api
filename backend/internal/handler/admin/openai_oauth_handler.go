@@ -356,16 +356,25 @@ func (h *OpenAIOAuthHandler) CreateAccountFromOAuth(c *gin.Context) {
 		name = "OpenAI OAuth Account"
 	}
 
+	concurrency := req.Concurrency
+	if concurrency <= 0 {
+		concurrency = 5
+	}
+	priority := req.Priority
+	if priority <= 0 {
+		priority = 1
+	}
+
 	// Create account
 	account, err := h.adminService.CreateAccount(c.Request.Context(), &service.CreateAccountInput{
 		Name:        name,
 		Platform:    platform,
 		Type:        "oauth",
 		Credentials: credentials,
-		Extra:       nil,
+		Extra:       map[string]any{"enable_tls_fingerprint": true},
 		ProxyID:     req.ProxyID,
-		Concurrency: req.Concurrency,
-		Priority:    req.Priority,
+		Concurrency: concurrency,
+		Priority:    priority,
 		GroupIDs:    req.GroupIDs,
 	})
 	if err != nil {
