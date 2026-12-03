@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"sort"
@@ -20,6 +21,9 @@ type dashboardAggregationRepository struct {
 }
 
 const usageLogsCleanupBatchSize = 10000
+
+// usageLogsPartitionDropLockTimeout 限定删除分区时等待父表锁的时长。
+const usageLogsPartitionDropLockTimeout = 3 * time.Second
 const usageBillingDedupCleanupBatchSize = 10000
 
 // NewDashboardAggregationRepository 创建仪表盘预聚合仓储。
@@ -131,26 +135,19 @@ func (r *dashboardAggregationRepository) RecomputeRange(ctx context.Context, sta
 		dayEnd = dayEnd.Add(24 * time.Hour)
 	}
 
+	// 分组日桶从 start 所在自然日起失效，由后台同步重建；失效语句独立提交，不与看板重算共享事务。
+	if err := invalidateGroupUsageRollupsAt(ctx, r.sql, start); err != nil {
+		return err
+	}
+
 	// 尽量使用事务保证范围内的一致性（允许在非 *sql.DB 的情况下退化为非事务执行）。
 	if db, ok := r.sql.(*sql.DB); ok {
 		tx, err := db.BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}
-		if err := lockGroupUsageRollupState(ctx, tx); err != nil {
-			_ = tx.Rollback()
-			return err
-		}
-		if err := invalidateGroupUsageRollupsAt(ctx, tx, start); err != nil {
-			_ = tx.Rollback()
-			return err
-		}
 		txRepo := newDashboardAggregationRepositoryWithSQL(tx)
 		if err := txRepo.recomputeRangeInTx(ctx, hourStart, hourEnd, dayStart, dayEnd); err != nil {
-			_ = tx.Rollback()
-			return err
-		}
-		if err := txRepo.syncGroupUsageRollupsInTx(ctx, service.GroupUsageTodayStart(r.now())); err != nil {
 			_ = tx.Rollback()
 			return err
 		}
@@ -230,7 +227,13 @@ func (r *dashboardAggregationRepository) CleanupAggregates(ctx context.Context, 
 	return nil
 }
 
+// CleanupUsageLogs 删除服务端配置时区内 cutoff 所在自然日零点之前的 usage_logs。
+// 删除前先把分组日汇总的保留下界推进到该零点，被删除的记录不触发日桶失效。
 func (r *dashboardAggregationRepository) CleanupUsageLogs(ctx context.Context, cutoff time.Time) error {
+	cutoff = service.GroupUsageTodayStart(cutoff)
+	if err := expireGroupUsageRollupsBefore(ctx, r.sql, cutoff); err != nil {
+		return err
+	}
 	isPartitioned, err := r.isUsageLogsPartitioned(ctx)
 	if err != nil {
 		return err
@@ -249,15 +252,22 @@ func (r *dashboardAggregationRepository) CleanupUsageLogs(ctx context.Context, c
 }
 
 func (r *dashboardAggregationRepository) cleanupUsageLogsBatches(ctx context.Context, cutoff time.Time) error {
-	db, transactional := r.sql.(*sql.DB)
 	for {
-		var affected int64
-		var err error
-		if transactional {
-			affected, err = cleanupUsageLogsBatchInTx(ctx, db, cutoff)
-		} else {
-			affected, err = cleanupUsageLogsBatchReleasingRollups(ctx, r.sql, cutoff)
+		res, err := r.sql.ExecContext(ctx, `
+			WITH victims AS (
+				SELECT tableoid, ctid
+				FROM usage_logs
+				WHERE created_at < $1
+				ORDER BY created_at ASC, id ASC
+				LIMIT $2
+			)
+			DELETE FROM usage_logs
+			WHERE (tableoid, ctid) IN (SELECT tableoid, ctid FROM victims)
+		`, cutoff.UTC(), usageLogsCleanupBatchSize)
+		if err != nil {
+			return err
 		}
+		affected, err := res.RowsAffected()
 		if err != nil {
 			return err
 		}
@@ -265,100 +275,6 @@ func (r *dashboardAggregationRepository) cleanupUsageLogsBatches(ctx context.Con
 			return nil
 		}
 	}
-}
-
-func cleanupUsageLogsBatchInTx(ctx context.Context, db *sql.DB, cutoff time.Time) (int64, error) {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	affected, err := cleanupUsageLogsBatchReleasingRollups(ctx, tx, cutoff)
-	if err != nil {
-		_ = tx.Rollback()
-		return 0, err
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, err
-	}
-	return affected, nil
-}
-
-// cleanupUsageLogsBatchReleasingRollups 删除一批过期 usage_logs，并在同一事务内从分组日桶中
-// 精确扣掉被删记录的金额。
-//
-// 过期删除不能像普通改动那样后退 closed_before：被删的总是最早的记录，水位一旦退到保留起点，
-// 随后的同步就要在持有状态行 FOR UPDATE 的事务里重建整个保留窗口（约 90 天）的日桶，
-// 期间所有带分组的 usage_logs 写入（触发器要拿 FOR KEY SHARE）都被阻塞。
-// 发布区间内的日桶恒等于当天剩余记录之和，扣减后该不变式依然成立，因此水位原样保留即可。
-func cleanupUsageLogsBatchReleasingRollups(ctx context.Context, q sqlExecutor, cutoff time.Time) (int64, error) {
-	var closedBefore string
-	if err := scanSingleRow(ctx, q, `
-		SELECT closed_before::text
-		FROM usage_group_rollup_state
-		WHERE id = 1
-		FOR UPDATE
-	`, nil, &closedBefore); err != nil {
-		return 0, fmt.Errorf("锁定分组用量汇总水位: %w", err)
-	}
-
-	var affected int64
-	var lastDeletedAt sql.NullTime
-	if err := scanSingleRow(ctx, q, `
-		WITH victims AS (
-			SELECT tableoid, ctid
-			FROM usage_logs
-			WHERE created_at < $1
-			ORDER BY created_at ASC, id ASC
-			LIMIT $2
-		),
-		deleted AS (
-			DELETE FROM usage_logs
-			WHERE (tableoid, ctid) IN (SELECT tableoid, ctid FROM victims)
-			RETURNING created_at, group_id, actual_cost
-		),
-		released AS (
-			SELECT
-				(created_at AT TIME ZONE $3::text)::date AS bucket_date,
-				group_id,
-				SUM(actual_cost) AS actual_cost
-			FROM deleted
-			WHERE group_id IS NOT NULL
-			GROUP BY 1, 2
-		),
-		adjusted AS (
-			UPDATE usage_group_daily_rollups rollup
-			SET actual_cost = rollup.actual_cost - released.actual_cost,
-				computed_at = NOW()
-			FROM released
-			WHERE rollup.bucket_date = released.bucket_date
-				AND rollup.group_id = released.group_id
-		)
-		SELECT COUNT(*), MAX(created_at) FROM deleted
-	`, []any{cutoff.UTC(), usageLogsCleanupBatchSize, service.GroupUsageTimezoneName()}, &affected, &lastDeletedAt); err != nil {
-		return 0, err
-	}
-	if affected == 0 || !lastDeletedAt.Valid {
-		return affected, nil
-	}
-
-	// victims 按 created_at 升序取，剩余记录都不早于 lastDeletedAt：更早自然日的日桶已扣成 0，直接剪掉。
-	if _, err := q.ExecContext(ctx, `
-		DELETE FROM usage_group_daily_rollups
-		WHERE bucket_date < $1::date
-	`, service.GroupUsageDate(lastDeletedAt.Time)); err != nil {
-		return 0, fmt.Errorf("剪除过期分组用量日桶: %w", err)
-	}
-	// 行级 DELETE 触发器已把 closed_before 退到被删记录的日期；日桶已在上面同步扣减，原样写回。
-	if _, err := q.ExecContext(ctx, `
-		UPDATE usage_group_rollup_state
-		SET closed_before = $1::date,
-			retained_from = GREATEST(retained_from, $2),
-			updated_at = NOW()
-		WHERE id = 1
-	`, closedBefore, lastDeletedAt.Time.UTC()); err != nil {
-		return 0, fmt.Errorf("更新分组用量汇总保留起点: %w", err)
-	}
-	return affected, nil
 }
 
 func (r *dashboardAggregationRepository) CleanupUsageBillingDedup(ctx context.Context, cutoff time.Time) error {
@@ -645,91 +561,71 @@ func (r *dashboardAggregationRepository) dropUsageLogsPartitions(ctx context.Con
 	sort.Slice(partitions, func(i, j int) bool {
 		return partitions[i].month.Before(partitions[j].month)
 	})
-	db, transactional := r.sql.(*sql.DB)
 	for _, partition := range partitions {
-		var err error
-		if transactional {
-			err = dropUsageLogsPartitionInTx(ctx, db, partition.name, partition.month)
-		} else {
-			err = dropUsageLogsPartitionReleasingRollups(ctx, r.sql, partition.name, partition.month)
-		}
-		if err != nil {
+		if err := r.dropUsageLogsPartition(ctx, partition.name); err != nil {
+			// 父表锁等待超时：保留该分区，其中的过期记录由随后的按行删除清理，空分区在下次清理时删除。
+			if isPostgresLockNotAvailable(err) {
+				log.Printf("[DashboardAggregation] 删除分区 %s 等待锁超时，本次改为按行删除", partition.name)
+				continue
+			}
 			return err
 		}
 	}
 	return nil
 }
 
-func dropUsageLogsPartitionInTx(ctx context.Context, db *sql.DB, name string, monthStart time.Time) error {
+func isPostgresLockNotAvailable(err error) bool {
+	var pqErr *pq.Error
+	return errors.As(err, &pqErr) && pqErr.Code == "55P03"
+}
+
+// dropUsageLogsPartition 删除一个 usage_logs 月分区。分区内不早于保留下界的记录参与分组日汇总，
+// 删除后按其中最早的时刻使日桶失效；状态行的 FOR KEY SHARE 使失效与重建的登记、发布串行。
+// DROP 需要父表 ACCESS EXCLUSIVE 锁，排队期间会挡住 usage_logs 写入，因此限定锁等待时长。
+func (r *dashboardAggregationRepository) dropUsageLogsPartition(ctx context.Context, name string) error {
+	drop := func(q sqlExecutor) error {
+		var expiredBefore time.Time
+		if err := scanSingleRow(ctx, q, `
+			SELECT expired_before
+			FROM usage_group_rollup_state
+			WHERE id = 1
+			FOR KEY SHARE
+		`, nil, &expiredBefore); err != nil {
+			return fmt.Errorf("读取分组用量汇总保留下界: %w", err)
+		}
+		var earliestRetained sql.NullTime
+		if err := scanSingleRow(ctx, q,
+			fmt.Sprintf("SELECT MIN(created_at) FROM %s WHERE created_at >= $1", pq.QuoteIdentifier(name)),
+			[]any{expiredBefore.UTC()}, &earliestRetained,
+		); err != nil {
+			return err
+		}
+		if _, err := q.ExecContext(ctx, fmt.Sprintf("DROP TABLE IF EXISTS %s", pq.QuoteIdentifier(name))); err != nil {
+			return err
+		}
+		if earliestRetained.Valid {
+			return invalidateGroupUsageRollupsAt(ctx, q, earliestRetained.Time)
+		}
+		return nil
+	}
+
+	db, ok := r.sql.(*sql.DB)
+	if !ok {
+		return drop(r.sql)
+	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if err := dropUsageLogsPartitionReleasingRollups(ctx, tx, name, monthStart); err != nil {
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", usageLogsPartitionDropLockTimeout.Milliseconds())); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if err := drop(tx); err != nil {
 		_ = tx.Rollback()
 		return err
 	}
 	return tx.Commit()
-}
-
-// dropUsageLogsPartitionReleasingRollups 删除一个过期月分区，并在同一事务内从分组日桶中扣掉该分区的金额。
-// 与按批删除一样，过期删除不后退 closed_before（DROP 也不会触发行级触发器），见 cleanupUsageLogsBatchReleasingRollups。
-//
-// 分区按 UTC 月切，日桶按配置时区的自然日切：完全落在分区内的自然日只含本分区的记录，整桶删除即可；
-// 只有首尾两个可能跨界的自然日需要按本分区的记录扣减，最多两天的数据，不必扫描整个分区。
-func dropUsageLogsPartitionReleasingRollups(ctx context.Context, q sqlExecutor, name string, monthStart time.Time) error {
-	if err := lockGroupUsageRollupState(ctx, q); err != nil {
-		return err
-	}
-	quotedName := pq.QuoteIdentifier(name)
-	var exists bool
-	if err := scanSingleRow(ctx, q, "SELECT to_regclass($1) IS NOT NULL", []any{quotedName}, &exists); err != nil {
-		return err
-	}
-	if !exists {
-		return nil
-	}
-
-	interiorStart, interiorEnd := groupUsageRollupPartitionInterior(monthStart)
-	if _, err := q.ExecContext(ctx, fmt.Sprintf(`
-		UPDATE usage_group_daily_rollups rollup
-		SET actual_cost = rollup.actual_cost - released.actual_cost,
-			computed_at = NOW()
-		FROM (
-			SELECT
-				(created_at AT TIME ZONE $3::text)::date AS bucket_date,
-				group_id,
-				SUM(actual_cost) AS actual_cost
-			FROM %s
-			WHERE group_id IS NOT NULL
-				AND (created_at < $1 OR created_at >= $2)
-			GROUP BY 1, 2
-		) released
-		WHERE rollup.bucket_date = released.bucket_date
-			AND rollup.group_id = released.group_id
-	`, quotedName), interiorStart, interiorEnd, service.GroupUsageTimezoneName()); err != nil {
-		return fmt.Errorf("扣减过期分区的分组用量日桶: %w", err)
-	}
-	if _, err := q.ExecContext(ctx, `
-		DELETE FROM usage_group_daily_rollups
-		WHERE bucket_date >= $1::date AND bucket_date < $2::date
-	`, service.GroupUsageDate(interiorStart), service.GroupUsageDate(interiorEnd)); err != nil {
-		return fmt.Errorf("删除过期分区的分组用量日桶: %w", err)
-	}
-	_, err := q.ExecContext(ctx, fmt.Sprintf("DROP TABLE IF EXISTS %s", quotedName))
-	return err
-}
-
-// groupUsageRollupPartitionInterior 返回 UTC 月分区 [monthStart, 下月) 完整覆盖的配置时区自然日区间 [start, end)：
-// start 是不早于分区下界的第一个本地零点，end 是不晚于分区上界的最后一个本地零点。
-func groupUsageRollupPartitionInterior(monthStart time.Time) (time.Time, time.Time) {
-	monthStart = truncateToMonthUTC(monthStart)
-	start := truncateToDay(monthStart)
-	if start.Before(monthStart) {
-		start = truncateToDay(start.AddDate(0, 0, 1))
-	}
-	end := truncateToDay(monthStart.AddDate(0, 1, 0))
-	return start.UTC(), end.UTC()
 }
 
 func (r *dashboardAggregationRepository) createUsageLogsPartition(ctx context.Context, month time.Time) error {

@@ -605,6 +605,7 @@ const exportToExcel = async () => {
     const exportCols: ExportCol[] = [
       { header: t('usage.time'), value: (log) => log.created_at },
       { header: t('admin.usage.user'), value: (log) => log.user?.email || '', scope: 'admin' },
+      { header: t('admin.usage.username'), value: (log) => log.user?.username?.trim() || '', scope: 'admin' },
       { header: t('usage.apiKeyFilter'), value: (log) => log.api_key?.name || '', scope: 'admin' },
       { header: t('admin.usage.account'), value: (log) => log.account?.name || (isOwner.value && log.account_id ? `#${log.account_id}` : '') },
       { header: t('usage.requestedModel'), value: (log) => log.model },
@@ -623,6 +624,8 @@ const exportToExcel = async () => {
       { header: t('admin.usage.cacheCreationTokens'), value: (log) => log.cache_creation_tokens },
       { header: t('admin.usage.inputCost'), value: (log) => log.input_cost?.toFixed(6) || '0.000000' },
       { header: t('admin.usage.outputCost'), value: (log) => log.output_cost?.toFixed(6) || '0.000000' },
+      { header: t('usage.imageInputCost'), value: (log) => log.image_input_cost ?? 0 },
+      { header: t('usage.imageOutputCost'), value: (log) => log.image_output_cost ?? 0 },
       { header: t('admin.usage.cacheReadCost'), value: (log) => log.cache_read_cost?.toFixed(6) || '0.000000' },
       { header: t('admin.usage.cacheCreationCost'), value: (log) => log.cache_creation_cost?.toFixed(6) || '0.000000' },
       { header: t('usage.rate'), value: (log) => log.rate_multiplier?.toPrecision(4) || '1.00', scope: 'admin' },
@@ -683,6 +686,7 @@ const OWNER_HIDDEN_COLUMNS = ['user', 'api_key', 'user_agent', 'ip_address']
 
 const allColumns = computed(() => [
   { key: 'user', label: t('admin.usage.user'), sortable: false },
+  { key: 'username', label: t('admin.usage.username'), sortable: false },
   { key: 'api_key', label: t('usage.apiKeyFilter'), sortable: false },
   { key: 'account', label: t('admin.usage.account'), sortable: false },
   { key: 'model', label: t('usage.model'), sortable: true },
