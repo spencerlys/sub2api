@@ -109,6 +109,35 @@ func TestTLSFingerprintHTTPSProxyFallsBackWithoutBypassingProxy(t *testing.T) {
 	require.Equal(t, "https://user:pass@proxy.example:8443", resolved.String())
 }
 
+func TestHTTPUpstreamAcquireClientWithTLSIsolatesDistinctProfilesAndEvictsOnChange(t *testing.T) {
+	svcProxyIso := NewHTTPUpstream(&config.Config{
+		Gateway: config.GatewayConfig{ConnectionPoolIsolation: config.ConnectionPoolIsolationProxy},
+	}).(*httpUpstreamService)
+
+	profileNode := &tlsfingerprint.Profile{Name: "Node", CipherSuites: []uint16{0x1301, 0x1302}, EnableGREASE: false}
+	profileChrome := &tlsfingerprint.Profile{Name: "Chrome", CipherSuites: []uint16{0x1301, 0x1303}, EnableGREASE: true}
+	profileNodeRenamed := &tlsfingerprint.Profile{Name: "Node Copy", CipherSuites: []uint16{0x1301, 0x1302}, EnableGREASE: false}
+
+	entry1, err := svcProxyIso.acquireClientWithTLS("http://127.0.0.1:8080", 1, 2, profileNode, service.HTTPUpstreamProfileDefault)
+	require.NoError(t, err)
+	entry2, err := svcProxyIso.acquireClientWithTLS("http://127.0.0.1:8080", 2, 2, profileChrome, service.HTTPUpstreamProfileDefault)
+	require.NoError(t, err)
+	require.NotSame(t, entry1.client, entry2.client, "distinct TLS profiles sharing a proxy must not reuse the same http.Client")
+
+	entry1Reuse, err := svcProxyIso.acquireClientWithTLS("http://127.0.0.1:8080", 3, 2, profileNodeRenamed, service.HTTPUpstreamProfileDefault)
+	require.NoError(t, err)
+	require.Same(t, entry1.client, entry1Reuse.client, "identical TLS handshake parameters on shared proxy should reuse http.Client")
+
+	svcAccountIso := NewHTTPUpstream(&config.Config{
+		Gateway: config.GatewayConfig{ConnectionPoolIsolation: config.ConnectionPoolIsolationAccount},
+	}).(*httpUpstreamService)
+	accEntryA, err := svcAccountIso.acquireClientWithTLS("http://127.0.0.1:8080", 99, 2, profileNode, service.HTTPUpstreamProfileDefault)
+	require.NoError(t, err)
+	accEntryB, err := svcAccountIso.acquireClientWithTLS("http://127.0.0.1:8080", 99, 2, profileChrome, service.HTTPUpstreamProfileDefault)
+	require.NoError(t, err)
+	require.NotSame(t, accEntryA.client, accEntryB.client, "switching TLS profile on the same account must not reuse old client")
+}
+
 func startTestSOCKS5Proxy(t *testing.T) (string, *atomic.Int64) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

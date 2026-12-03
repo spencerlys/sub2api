@@ -343,9 +343,10 @@ func scheduleOpenCodeGoUsageActivity(deferred *DeferredService, account *Account
 
 // OpenCodeGoUsageService refreshes the official usage JSON without affecting routing state.
 type OpenCodeGoUsageService struct {
-	accountRepo    AccountRepository
-	httpUpstream   HTTPUpstream
-	settingService *SettingService
+	accountRepo         AccountRepository
+	httpUpstream        HTTPUpstream
+	tlsFPProfileService *TLSFingerprintProfileService
+	settingService      *SettingService
 
 	parentCtx    context.Context
 	parentCancel context.CancelFunc
@@ -383,11 +384,13 @@ func NewOpenCodeGoUsageService(
 func ProvideOpenCodeGoUsageService(
 	accountRepo AccountRepository,
 	httpUpstream HTTPUpstream,
+	tlsFPProfileService *TLSFingerprintProfileService,
 	settingService *SettingService,
 	lockCache LeaderLockCache,
 	db *sql.DB,
 ) *OpenCodeGoUsageService {
 	svc := NewOpenCodeGoUsageService(accountRepo, httpUpstream, settingService)
+	svc.tlsFPProfileService = tlsFPProfileService
 	svc.lockCache = lockCache
 	svc.db = db
 	svc.Start()
@@ -761,7 +764,8 @@ func (s *OpenCodeGoUsageService) refreshLoadedAccount(ctx context.Context, accou
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("User-Agent", "sub2api-opencode-go-usage/1")
-	resp, err := s.httpUpstream.Do(req, proxyURL, account.ID, account.Concurrency)
+	account.ApplyHeaderOverrides(withoutHeaderOverrideRequestScope(req.Context()), req.Header)
+	resp, err := doUpstreamWithAccountTLS(s.httpUpstream, s.tlsFPProfileService, req, proxyURL, account, account.Concurrency)
 	if err != nil {
 		return s.persistFailure(ctx, account, intervalMinutes, now, 0, "request_failed", 0, false)
 	}

@@ -320,8 +320,11 @@ func ProvideCNProviderQuotaService(
 	proxyRepo ProxyRepository,
 	httpUpstream HTTPUpstream,
 	cfg *config.Config,
+	tlsFPProfileService *TLSFingerprintProfileService,
 ) *CNProviderQuotaService {
-	return NewCNProviderQuotaService(accountRepo, proxyRepo, httpUpstream, cfg)
+	svc := NewCNProviderQuotaService(accountRepo, proxyRepo, httpUpstream, cfg)
+	svc.SetTLSFingerprintProfileService(tlsFPProfileService)
+	return svc
 }
 
 // ProvideCNProviderBalanceService 构造国产供应商余额探测服务。
@@ -330,8 +333,11 @@ func ProvideCNProviderBalanceService(
 	proxyRepo ProxyRepository,
 	httpUpstream HTTPUpstream,
 	cfg *config.Config,
+	tlsFPProfileService *TLSFingerprintProfileService,
 ) *CNProviderBalanceService {
-	return NewCNProviderBalanceService(accountRepo, proxyRepo, httpUpstream, cfg)
+	svc := NewCNProviderBalanceService(accountRepo, proxyRepo, httpUpstream, cfg)
+	svc.SetTLSFingerprintProfileService(tlsFPProfileService)
+	return svc
 }
 
 // ProvideCNProviderBalanceCheckService 构造并启动周期余额/额度检测任务。

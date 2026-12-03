@@ -157,11 +157,12 @@ func isCommandCodeAuthError(err error) bool {
 }
 
 type commandCodeUsageClient struct {
-	cfg          *config.Config
-	httpUpstream HTTPUpstream
-	account      *Account
-	apiKey       string
-	proxyURL     string
+	cfg                 *config.Config
+	httpUpstream        HTTPUpstream
+	tlsFPProfileService *TLSFingerprintProfileService
+	account             *Account
+	apiKey              string
+	proxyURL            string
 }
 
 // get 请求一个 /alpha 接口并解码 JSON。
@@ -184,7 +185,7 @@ func (c *commandCodeUsageClient) get(ctx context.Context, path string, query url
 	req.Header.Set("Accept", "application/json")
 	c.account.ApplyHeaderOverrides(req.Context(), req.Header)
 
-	resp, err := c.httpUpstream.Do(req, c.proxyURL, c.account.ID, maxInt(c.account.Concurrency, 1))
+	resp, err := doUpstreamWithAccountTLS(c.httpUpstream, c.tlsFPProfileService, req, c.proxyURL, c.account, maxInt(c.account.Concurrency, 1))
 	if err != nil {
 		return fmt.Errorf("upstream request failed: %w", err)
 	}
@@ -405,13 +406,14 @@ func commandCodeUsageExtraUpdates(usage *commandCodeUsage, tiers []CNQuotaTier, 
 	return updates
 }
 
-func newCommandCodeUsageClient(cfg *config.Config, httpUpstream HTTPUpstream, account *Account, proxyURL string) *commandCodeUsageClient {
+func newCommandCodeUsageClient(cfg *config.Config, httpUpstream HTTPUpstream, tlsFPProfileService *TLSFingerprintProfileService, account *Account, proxyURL string) *commandCodeUsageClient {
 	return &commandCodeUsageClient{
-		cfg:          cfg,
-		httpUpstream: httpUpstream,
-		account:      account,
-		apiKey:       strings.TrimSpace(account.GetCNAPIKey()),
-		proxyURL:     proxyURL,
+		cfg:                 cfg,
+		httpUpstream:        httpUpstream,
+		tlsFPProfileService: tlsFPProfileService,
+		account:             account,
+		apiKey:              strings.TrimSpace(account.GetCNAPIKey()),
+		proxyURL:            proxyURL,
 	}
 }
 
@@ -432,7 +434,7 @@ func commandCodeFetchFailure(err error) (status int, message string, ok bool) {
 
 // queryCommandCodeUsage 查询 Command Code 积分与窗口，落窗口与余额快照。
 func (s *CNProviderQuotaService) queryCommandCodeUsage(ctx context.Context, account *Account) (*CNProviderQuotaProbeResult, error) {
-	client := newCommandCodeUsageClient(s.cfg, s.httpUpstream, account, s.resolveProxyURL(ctx, account))
+	client := newCommandCodeUsageClient(s.cfg, s.httpUpstream, s.tlsFPProfileService, account, s.resolveProxyURL(ctx, account))
 	if client.apiKey == "" {
 		return nil, infraerrors.New(http.StatusBadRequest, "CN_QUOTA_NO_APIKEY", "account api_key is empty")
 	}
@@ -478,7 +480,7 @@ func (s *CNProviderQuotaService) queryCommandCodeUsage(ctx context.Context, acco
 
 // queryCommandCodeBalance 只查积分余额（whoami + credits），落余额快照。
 func (s *CNProviderBalanceService) queryCommandCodeBalance(ctx context.Context, account *Account) (*CNProviderBalanceResult, error) {
-	client := newCommandCodeUsageClient(s.cfg, s.httpUpstream, account, s.resolveProxyURL(ctx, account))
+	client := newCommandCodeUsageClient(s.cfg, s.httpUpstream, s.tlsFPProfileService, account, s.resolveProxyURL(ctx, account))
 	if client.apiKey == "" {
 		return nil, infraerrors.New(http.StatusBadRequest, "CN_BALANCE_NO_APIKEY", "account api_key is empty")
 	}

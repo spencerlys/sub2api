@@ -341,3 +341,30 @@ func TestOAuthVariableTemplatesRemainRestrictedToAPIKey(t *testing.T) {
 	require.Equal(t, "ok", headerValueCI(h, "X-Static"))
 	require.Equal(t, "user-42", headerValueCI(h, "X-Var"))
 }
+
+func TestGeminiModelsGETStripsUserHeaderOverrideScope(t *testing.T) {
+	up := &fingerprintCaptureUpstream{}
+	tlsSvc := testTLSServiceForFingerprint()
+	svc := &GeminiMessagesCompatService{httpUpstream: up}
+	svc.SetTLSFingerprintProfileService(tlsSvc)
+
+	acc := newTestAccountWithTLS(PlatformGemini, AccountTypeAPIKey, true)
+	acc.Credentials = map[string]any{
+		credKeyHeaderOverrideEnabled: true,
+		credKeyHeaderOverrides: map[string]any{
+			"X-Static": "gemini-models",
+			"X-User":   "u-{{user_id}}",
+		},
+	}
+
+	ctx := WithHeaderOverrideRequestScope(context.Background(), 777, 888, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://generativelanguage.googleapis.com/v1beta/models", nil)
+	require.NoError(t, err)
+
+	res, err := svc.doGeminiModelsGET(req, acc)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, res.StatusCode)
+	require.Equal(t, 1, up.doWithTLSCalls)
+	require.Equal(t, "gemini-models", headerValueCI(up.lastHeaders, "X-Static"))
+	require.Empty(t, headerValueCI(up.lastHeaders, "X-User"), "models list request must not leak inbound user_id")
+}

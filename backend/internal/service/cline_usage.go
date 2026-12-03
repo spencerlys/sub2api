@@ -45,23 +45,25 @@ func (e *clineHTTPError) Error() string {
 }
 
 type clineAccountClient struct {
-	cfg          *config.Config
-	httpUpstream HTTPUpstream
-	account      *Account
-	apiKey       string
-	proxyURL     string
+	cfg                 *config.Config
+	httpUpstream        HTTPUpstream
+	tlsFPProfileService *TLSFingerprintProfileService
+	account             *Account
+	apiKey              string
+	proxyURL            string
 	// errPrefix 是应用错误码前缀（CN_BALANCE / CN_QUOTA），与调用方服务的错误码一致。
 	errPrefix string
 }
 
-func newClineAccountClient(cfg *config.Config, httpUpstream HTTPUpstream, account *Account, proxyURL, errPrefix string) *clineAccountClient {
+func newClineAccountClient(cfg *config.Config, httpUpstream HTTPUpstream, tlsFPProfileService *TLSFingerprintProfileService, account *Account, proxyURL, errPrefix string) *clineAccountClient {
 	return &clineAccountClient{
-		cfg:          cfg,
-		httpUpstream: httpUpstream,
-		account:      account,
-		apiKey:       strings.TrimSpace(account.GetCNAPIKey()),
-		proxyURL:     proxyURL,
-		errPrefix:    errPrefix,
+		cfg:                 cfg,
+		httpUpstream:        httpUpstream,
+		tlsFPProfileService: tlsFPProfileService,
+		account:             account,
+		apiKey:              strings.TrimSpace(account.GetCNAPIKey()),
+		proxyURL:            proxyURL,
+		errPrefix:           errPrefix,
 	}
 }
 
@@ -81,7 +83,7 @@ func (c *clineAccountClient) get(ctx context.Context, path string) (gjson.Result
 	req.Header.Set("Accept", "application/json")
 	c.account.ApplyHeaderOverrides(req.Context(), req.Header)
 
-	resp, err := c.httpUpstream.Do(req, c.proxyURL, c.account.ID, maxInt(c.account.Concurrency, 1))
+	resp, err := doUpstreamWithAccountTLS(c.httpUpstream, c.tlsFPProfileService, req, c.proxyURL, c.account, maxInt(c.account.Concurrency, 1))
 	if err != nil {
 		return gjson.Result{}, fmt.Errorf("upstream request failed: %w", err)
 	}
@@ -189,7 +191,7 @@ func clineBalanceResult(usd float64, now time.Time) *CNProviderBalanceResult {
 
 // queryClineBalance 只查积分余额（美元）并落余额快照。
 func (s *CNProviderBalanceService) queryClineBalance(ctx context.Context, account *Account) (*CNProviderBalanceResult, error) {
-	client := newClineAccountClient(s.cfg, s.httpUpstream, account, s.resolveProxyURL(ctx, account), "CN_BALANCE")
+	client := newClineAccountClient(s.cfg, s.httpUpstream, s.tlsFPProfileService, account, s.resolveProxyURL(ctx, account), "CN_BALANCE")
 	if client.apiKey == "" {
 		return nil, infraerrors.New(http.StatusBadRequest, "CN_BALANCE_NO_APIKEY", "account api_key is empty")
 	}
@@ -215,7 +217,7 @@ func (s *CNProviderBalanceService) queryClineBalance(ctx context.Context, accoun
 // queryClineUsage 查询 ClinePass 窗口与积分余额，落快照，并按结果设置或解除两个钱包的
 // 冷却（见 applyClineWallets）。余额查询失败不影响窗口结果。
 func (s *CNProviderQuotaService) queryClineUsage(ctx context.Context, account *Account) (*CNProviderQuotaProbeResult, error) {
-	client := newClineAccountClient(s.cfg, s.httpUpstream, account, s.resolveProxyURL(ctx, account), "CN_QUOTA")
+	client := newClineAccountClient(s.cfg, s.httpUpstream, s.tlsFPProfileService, account, s.resolveProxyURL(ctx, account), "CN_QUOTA")
 	if client.apiKey == "" {
 		return nil, infraerrors.New(http.StatusBadRequest, "CN_QUOTA_NO_APIKEY", "account api_key is empty")
 	}

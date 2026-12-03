@@ -6,7 +6,9 @@ import (
 	"compress/flate"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -571,9 +573,11 @@ func (s *httpUpstreamService) getClientEntryWithTLS(proxyURL string, accountID i
 	}
 	settings := s.resolvePoolSettings(isolation, accountConcurrency)
 	settings = s.applyProfilePoolSettings(settings, upstreamProfile)
-	// TLS 指纹客户端使用独立的缓存键，加 "tls:" 前缀
-	cacheKey := "tls:" + buildCacheKey(isolation, proxyKey, accountID, upstreamProtocolModeDefault)
-	poolKey := buildPoolKey(settings, upstreamProtocolModeDefault) + ":tls"
+	// TLS 指纹客户端使用独立的缓存键与连接池键，并纳入 TLS Profile 握手特征指纹：
+	// 防止共享代理模式下不同平台/账号的 TLS Profile 互相串用，并确保切换模板或随机模板立即生效。
+	fpKey := tlsProfileFingerprintKey(profile)
+	cacheKey := "tls:" + fpKey + ":" + buildCacheKey(isolation, proxyKey, accountID, upstreamProtocolModeDefault)
+	poolKey := buildPoolKey(settings, upstreamProtocolModeDefault) + ":tls:" + fpKey
 
 	now := time.Now()
 	nowUnix := now.UnixNano()
@@ -1461,6 +1465,38 @@ func enableHTTP2KeepAlive(transport *http.Transport, protocolMode string) (*http
 //   - nil/空: 直连，使用 TLSFingerprintDialer
 //   - http/https: HTTP 代理，使用 HTTPProxyDialer（CONNECT 隧道 + utls 握手）
 //   - socks5: SOCKS5 代理，使用 SOCKS5ProxyDialer（SOCKS5 隧道 + utls 握手）
+func tlsProfileFingerprintKey(profile *tlsfingerprint.Profile) string {
+	if profile == nil {
+		return "default"
+	}
+	type handshakeShape struct {
+		CipherSuites        []uint16 `json:"cs,omitempty"`
+		Curves              []uint16 `json:"cv,omitempty"`
+		PointFormats        []uint16 `json:"pf,omitempty"`
+		EnableGREASE        bool     `json:"gr,omitempty"`
+		SignatureAlgorithms []uint16 `json:"sa,omitempty"`
+		ALPNProtocols       []string `json:"alpn,omitempty"`
+		SupportedVersions   []uint16 `json:"sv,omitempty"`
+		KeyShareGroups      []uint16 `json:"ks,omitempty"`
+		PSKModes            []uint16 `json:"psk,omitempty"`
+		Extensions          []uint16 `json:"ext,omitempty"`
+	}
+	raw, _ := json.Marshal(handshakeShape{
+		CipherSuites:        profile.CipherSuites,
+		Curves:              profile.Curves,
+		PointFormats:        profile.PointFormats,
+		EnableGREASE:        profile.EnableGREASE,
+		SignatureAlgorithms: profile.SignatureAlgorithms,
+		ALPNProtocols:       profile.ALPNProtocols,
+		SupportedVersions:   profile.SupportedVersions,
+		KeyShareGroups:      profile.KeyShareGroups,
+		PSKModes:            profile.PSKModes,
+		Extensions:          profile.Extensions,
+	})
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:8])
+}
+
 func buildUpstreamTransportWithTLSFingerprint(settings poolSettings, proxyURL *url.URL, profile *tlsfingerprint.Profile) (*http.Transport, error) {
 	transport := &http.Transport{
 		MaxIdleConns:          settings.maxIdleConns,

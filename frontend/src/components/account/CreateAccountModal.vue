@@ -4345,6 +4345,34 @@ const withTLSFingerprintExtra = (
   return next
 }
 
+const validateNonApiKeyHeaderOverride = (platform: string, type: string): boolean => {
+  if (type === 'apikey' || !isHeaderOverrideCapable(platform, type) || !headerOverrideEnabled.value) {
+    return true
+  }
+  const headerError = validateHeaderOverrideRows(headerOverrideRows.value, {
+    allowVariables: false
+  })
+  if (headerError) {
+    appStore.showError(t(`admin.accounts.headerOverride.${headerError}`))
+    return false
+  }
+  return true
+}
+
+const validateAndApplyNonApiKeyHeaderOverride = (
+  platform: string,
+  type: string,
+  credentials: Record<string, unknown>
+): boolean => {
+  if (!validateNonApiKeyHeaderOverride(platform, type)) {
+    return false
+  }
+  if (type !== 'apikey' && isHeaderOverrideCapable(platform, type)) {
+    applyHeaderOverride(credentials, headerOverrideEnabled.value, headerOverrideRows.value, 'create')
+  }
+  return true
+}
+
 const baseUrlHint = computed(() => {
   if (form.platform === 'openai') return t('admin.accounts.openai.baseUrlHint')
   if (form.platform === 'gemini') return t('admin.accounts.gemini.baseUrlHint')
@@ -6456,17 +6484,8 @@ const createAccountAndFinish = async (
   if (!applyTempUnschedConfig(credentials)) {
     return
   }
-  if (type !== 'apikey' && isHeaderOverrideCapable(platform, type)) {
-    if (headerOverrideEnabled.value) {
-      const headerError = validateHeaderOverrideRows(headerOverrideRows.value, {
-        allowVariables: false
-      })
-      if (headerError) {
-        appStore.showError(t(`admin.accounts.headerOverride.${headerError}`))
-        return
-      }
-    }
-    applyHeaderOverride(credentials, headerOverrideEnabled.value, headerOverrideRows.value, 'create')
+  if (!validateAndApplyNonApiKeyHeaderOverride(platform, type, credentials)) {
+    return
   }
   // Inject quota limits for apikey/bedrock/service_account accounts
   let finalExtra = withTLSFingerprintExtra(withUpstreamRequestIdHeader(extra), type)
@@ -6596,7 +6615,7 @@ const handleGrokValidateRT = async (refreshTokenInput: string) => {
           platform: 'grok',
           type: 'oauth',
           credentials,
-          extra: withUpstreamRequestIdHeader(extra),
+          extra: withTLSFingerprintExtra(withUpstreamRequestIdHeader(extra), 'oauth'),
           proxy_id: form.proxy_id,
           concurrency: form.concurrency,
           load_factor: form.load_factor ?? undefined,
@@ -6773,7 +6792,7 @@ const handleGrokAuthorizePassword = async (emailPasswordInput: string) => {
           platform: 'grok',
           type: 'oauth',
           credentials,
-          extra: withUpstreamRequestIdHeader(extra),
+          extra: withTLSFingerprintExtra(withUpstreamRequestIdHeader(extra), 'oauth'),
           proxy_id: form.proxy_id,
           concurrency: form.concurrency,
           load_factor: form.load_factor ?? undefined,
@@ -6860,8 +6879,11 @@ const handleOpenAIExchange = async (authCode: string) => {
       }
     }
 
-    // 应用临时不可调度配置
+    // 应用临时不可调度配置与静态请求头覆写
     if (!applyTempUnschedConfig(credentials)) {
+      return
+    }
+    if (!validateAndApplyNonApiKeyHeaderOverride('openai', 'oauth', credentials)) {
       return
     }
 
@@ -6872,7 +6894,7 @@ const handleOpenAIExchange = async (authCode: string) => {
         platform: 'openai',
         type: 'oauth',
         credentials,
-        extra: withUpstreamRequestIdHeader(extra),
+        extra: withTLSFingerprintExtra(withUpstreamRequestIdHeader(extra), 'oauth'),
         proxy_id: form.proxy_id,
         concurrency: form.concurrency,
         load_factor: form.load_factor ?? undefined,
@@ -6914,6 +6936,9 @@ const buildOpenAICodexImportCredentialExtras = (): Record<string, unknown> | nul
   }
 
   if (!applyTempUnschedConfig(credentials)) {
+    return null
+  }
+  if (!validateAndApplyNonApiKeyHeaderOverride('openai', 'oauth', credentials)) {
     return null
   }
   return credentials
@@ -6987,7 +7012,7 @@ const handleOpenAIImportCodexSession = async (content: string) => {
       expires_at: form.expires_at,
       auto_pause_on_expired: autoPauseOnExpired.value,
       credential_extras: Object.keys(credentialExtras).length > 0 ? credentialExtras : undefined,
-      extra: withUpstreamRequestIdHeader(extra),
+      extra: withTLSFingerprintExtra(withUpstreamRequestIdHeader(extra), 'oauth'),
       update_existing: true
     })
 
@@ -7065,7 +7090,7 @@ const handleOpenAIImportCodexPAT = async (accessToken: string) => {
       expires_at: form.expires_at,
       auto_pause_on_expired: autoPauseOnExpired.value,
       credential_extras: Object.keys(credentialExtras).length > 0 ? credentialExtras : undefined,
-      extra: withUpstreamRequestIdHeader(extra)
+      extra: withTLSFingerprintExtra(withUpstreamRequestIdHeader(extra), 'oauth')
     })
 
     appStore.showSuccess(t('admin.accounts.accountCreated'))
@@ -7095,6 +7120,9 @@ const handleOpenAIBatchRT = async (refreshTokenInput: string, clientId?: string)
 
   if (refreshTokens.length === 0) {
     oauthClient.error.value = t('admin.accounts.oauth.openai.pleaseEnterRefreshToken')
+    return
+  }
+  if (!validateNonApiKeyHeaderOverride('openai', 'oauth')) {
     return
   }
 
@@ -7141,6 +7169,10 @@ const handleOpenAIBatchRT = async (refreshTokenInput: string, clientId?: string)
             credentials.compact_model_mapping = compactModelMapping
           }
         }
+        if (!applyTempUnschedConfig(credentials)) {
+          return
+        }
+        applyHeaderOverride(credentials, headerOverrideEnabled.value, headerOverrideRows.value, 'create')
 
         // Generate account name; fallback to email if name is empty (ent schema requires NotEmpty)
         const baseName = form.name || tokenInfo.email || 'OpenAI OAuth Account'
@@ -7153,7 +7185,7 @@ const handleOpenAIBatchRT = async (refreshTokenInput: string, clientId?: string)
             platform: 'openai',
             type: 'oauth',
             credentials,
-            extra: withUpstreamRequestIdHeader(extra),
+            extra: withTLSFingerprintExtra(withUpstreamRequestIdHeader(extra), 'oauth'),
             proxy_id: form.proxy_id,
             concurrency: form.concurrency,
             load_factor: form.load_factor ?? undefined,
@@ -7217,6 +7249,9 @@ const handleAntigravityValidateRT = async (refreshTokenInput: string) => {
     antigravityOAuth.error.value = t('admin.accounts.oauth.antigravity.pleaseEnterRefreshToken')
     return
   }
+  if (!validateNonApiKeyHeaderOverride('antigravity', 'oauth')) {
+    return
+  }
 
   antigravityOAuth.loading.value = true
   antigravityOAuth.error.value = ''
@@ -7241,6 +7276,7 @@ const handleAntigravityValidateRT = async (refreshTokenInput: string) => {
 
         const credentials = antigravityOAuth.buildCredentials(tokenInfo, refreshTokens[i])
         applyAntigravityProjectID(credentials, antigravityProjectId.value, 'create')
+        applyHeaderOverride(credentials, headerOverrideEnabled.value, headerOverrideRows.value, 'create')
         
         // Generate account name with index for batch
         const accountName = refreshTokens.length > 1 ? `${form.name} #${i + 1}` : form.name
@@ -7251,7 +7287,7 @@ const handleAntigravityValidateRT = async (refreshTokenInput: string) => {
           platform: 'antigravity',
           type: 'oauth',
           credentials,
-          extra: withUpstreamRequestIdHeader(buildAntigravityExtra()),
+          extra: withTLSFingerprintExtra(withUpstreamRequestIdHeader(buildAntigravityExtra()), 'oauth'),
           proxy_id: form.proxy_id,
           concurrency: form.concurrency,
           load_factor: form.load_factor ?? undefined,
@@ -7541,6 +7577,9 @@ const handleCookieAuth = async (sessionKey: string) => {
       appStore.showError(t('admin.accounts.tempUnschedulable.rulesInvalid'))
       return
     }
+    if (!validateNonApiKeyHeaderOverride(form.platform, addMethod.value)) {
+      return
+    }
 
     const endpoint =
       addMethod.value === 'oauth'
@@ -7621,6 +7660,7 @@ const handleCookieAuth = async (sessionKey: string) => {
 
         const credentials: Record<string, unknown> = { ...tokenInfo }
         applyInterceptWarmup(credentials, interceptWarmupRequests.value, 'create')
+        applyHeaderOverride(credentials, headerOverrideEnabled.value, headerOverrideRows.value, 'create')
         if (tempUnschedEnabled.value) {
           credentials.temp_unschedulable_enabled = true
           credentials.temp_unschedulable_rules = tempUnschedPayload
