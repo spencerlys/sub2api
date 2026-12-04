@@ -1333,6 +1333,37 @@ describe('UseKeyModal Claude clients guide', () => {
     expect(wrapper.text()).toContain('keys.useKeyModal.mobile.steps.unsupported')
   })
 
+  it('provides CC Switch, Claude Code install, Claude Desktop, Gemini CLI, and Chatbox guides for antigravity keys', async () => {
+    const wrapper = mountAnthropic({ platform: 'antigravity' })
+
+    // Default Claude Code tab includes install block + normalized /antigravity base URL (without /v1 prefix)
+    expect(allCode(wrapper)).toContain('curl -fsSL https://claude.ai/install.sh | bash')
+    expect(allCode(wrapper)).toContain('https://gateway.example.test/antigravity')
+    expect(allCode(wrapper)).not.toContain('https://gateway.example.test/v1/antigravity')
+
+    // CC Switch OS tab points to /antigravity
+    await findButton(wrapper, 'keys.useKeyModal.cliTabs.ccSwitch')!.trigger('click')
+    await nextTick()
+    expect(codeBlocks(wrapper)).toContain('https://gateway.example.test/antigravity')
+
+    // Claude Desktop tab points to /antigravity
+    await findButton(wrapper, 'keys.useKeyModal.cliTabs.claudeDesktop')!.trigger('click')
+    await nextTick()
+    expect(codeBlocks(wrapper)).toContain('https://gateway.example.test/antigravity')
+
+    // Gemini CLI tab points to /antigravity
+    await findButton(wrapper, 'keys.useKeyModal.cliTabs.geminiCli')!.trigger('click')
+    await nextTick()
+    expect(allCode(wrapper)).toContain('https://gateway.example.test/antigravity')
+    expect(allCode(wrapper)).not.toContain('https://gateway.example.test/v1/antigravity')
+
+    // Mobile Chatbox tab points to gateway root + /v1/chat/completions
+    await findButton(wrapper, 'keys.useKeyModal.cliTabs.mobile')!.trigger('click')
+    await nextTick()
+    expect(codeBlocks(wrapper)).toContain('https://gateway.example.test')
+    expect(codeBlocks(wrapper)).toContain('/v1/chat/completions')
+  })
+
   it.each(['en', 'zh'] as const)('renders every Claude client guide in %s without missing keys', async (locale) => {
     const [{ createI18n }, { default: en }, { default: zh }] = await Promise.all([
       vi.importActual<typeof import('vue-i18n')>('vue-i18n'),

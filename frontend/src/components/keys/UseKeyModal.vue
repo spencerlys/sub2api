@@ -529,14 +529,17 @@ const DesktopIcon = outlineIcon('M9 17.25v1.007a3 3 0 0 1-.879 2.122L7.5 21h9l-.
 const PhoneIcon = outlineIcon('M10.5 1.5H8.25A2.25 2.25 0 0 0 6 3.75v16.5a2.25 2.25 0 0 0 2.25 2.25h7.5A2.25 2.25 0 0 0 18 20.25V3.75a2.25 2.25 0 0 0-2.25-2.25H13.5m-3 0V3h3V1.5m-3 0h3m-3 18.75h3')
 
 // Claude Code install/CC Switch steps and the Claude Desktop / mobile tabs
-// only apply to native Anthropic groups.
+// apply to native Anthropic and Antigravity groups.
 const isAnthropicPlatform = computed(() => props.platform === 'anthropic')
+const isClaudeClientsPlatform = computed(
+  () => props.platform === 'anthropic' || props.platform === 'antigravity'
+)
 const isClaudeAppTab = computed(() =>
-  isAnthropicPlatform.value &&
+  isClaudeClientsPlatform.value &&
   (activeClientTab.value === 'claude-desktop' || activeClientTab.value === 'mobile')
 )
 const isCcSwitchTab = computed(() =>
-  isAnthropicPlatform.value && activeClientTab.value === 'claude' && activeTab.value === 'ccswitch'
+  isClaudeClientsPlatform.value && activeClientTab.value === 'claude' && activeTab.value === 'ccswitch'
 )
 
 const clientTabs = computed((): TabConfig[] => {
@@ -565,9 +568,11 @@ const clientTabs = computed((): TabConfig[] => {
     case 'antigravity':
       return [
         { id: 'claude', label: t('keys.useKeyModal.cliTabs.claudeCode'), icon: TerminalIcon },
+        { id: 'claude-desktop', label: t('keys.useKeyModal.cliTabs.claudeDesktop'), icon: DesktopIcon },
         { id: 'gemini', label: t('keys.useKeyModal.cliTabs.geminiCli'), icon: SparkleIcon },
         { id: 'codex', label: t('keys.useKeyModal.cliTabs.codexCli'), icon: TerminalIcon },
-        { id: 'opencode', label: t('keys.useKeyModal.cliTabs.opencode'), icon: TerminalIcon }
+        { id: 'opencode', label: t('keys.useKeyModal.cliTabs.opencode'), icon: TerminalIcon },
+        { id: 'mobile', label: t('keys.useKeyModal.cliTabs.mobile'), icon: PhoneIcon }
       ]
     case 'grok':
       return [
@@ -632,7 +637,7 @@ const currentTabs = computed(() => {
   if (activeClientTab.value === 'codex' || activeClientTab.value === 'codex-ws' || activeClientTab.value === 'grok') {
     return openaiTabs
   }
-  if (isAnthropicPlatform.value && activeClientTab.value === 'claude') {
+  if (isClaudeClientsPlatform.value && activeClientTab.value === 'claude') {
     return [...shellTabs, { id: 'ccswitch', label: t('keys.useKeyModal.cliTabs.ccSwitch'), icon: SwitchIcon }]
   }
   return shellTabs
@@ -656,6 +661,12 @@ const platformDescription = computed(() => {
     case 'gemini':
       return t('keys.useKeyModal.gemini.description')
     case 'antigravity':
+      if (isCcSwitchTab.value) return t('keys.useKeyModal.ccSwitch.description')
+      if (isClaudeAppTab.value) {
+        return activeClientTab.value === 'mobile'
+          ? t('keys.useKeyModal.mobile.description')
+          : t('keys.useKeyModal.claudeDesktop.description')
+      }
       return t('keys.useKeyModal.antigravity.description')
     case 'grok':
       if (activeClientTab.value === 'claude') {
@@ -754,7 +765,7 @@ const showPlatformNote = computed(() =>
 )
 
 const currentGuide = computed((): GuideStep[] => {
-  if (!isAnthropicPlatform.value) return []
+  if (!isClaudeClientsPlatform.value) return []
   switch (activeClientTab.value) {
     case 'claude':
       return isCcSwitchTab.value ? ccSwitchGuide() : claudeCodeInstallGuide()
@@ -976,14 +987,26 @@ const currentFiles = computed((): FileConfig[] => {
         return generateRoutedCodexFiles(apiBase, apiKey, 'gemini')
       }
       return [generateGeminiCliContent(baseUrl, apiKey)]
-    case 'antigravity':
+    case 'antigravity': {
+      const antigravityRoot = `${baseRoot}/antigravity`
+      if (activeClientTab.value === 'claude-desktop') {
+        return generateClaudeDesktopFiles(antigravityRoot, apiKey)
+      }
+      if (activeClientTab.value === 'mobile') {
+        return generateChatboxFiles(baseRoot, apiKey)
+      }
+      if (activeClientTab.value === 'claude') {
+        if (isCcSwitchTab.value) return generateCcSwitchFiles(antigravityRoot, apiKey)
+        return [generateClaudeCodeInstallFile(), ...generateAnthropicFiles(antigravityRoot, apiKey)]
+      }
       if (activeClientTab.value === 'codex') {
         return generateRoutedCodexFiles(apiBase, apiKey, 'antigravity')
       }
       if (activeClientTab.value === 'gemini') {
-        return [generateGeminiCliContent(`${baseUrl}/antigravity`, apiKey)]
+        return [generateGeminiCliContent(antigravityRoot, apiKey)]
       }
-      return generateAnthropicFiles(`${baseUrl}/antigravity`, apiKey)
+      return generateAnthropicFiles(antigravityRoot, apiKey)
+    }
     case 'grok':
       if (activeClientTab.value === 'claude') {
         return generateGrokClaudeFiles(baseRoot, apiKey)
