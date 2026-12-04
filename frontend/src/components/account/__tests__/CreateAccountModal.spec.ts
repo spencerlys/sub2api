@@ -967,7 +967,9 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
 
     expect(createAccountMock).toHaveBeenCalledTimes(2)
     for (const [payload] of createAccountMock.mock.calls) {
-      expect(payload.concurrency).toBe(5)
+      expect(payload.concurrency).toBe(8)
+      expect(payload.load_factor).toBe(15)
+      expect(payload.priority).toBe(1)
       expect(payload.extra).toEqual({
         enable_tls_fingerprint: true,
         mixed_scheduling: true,
@@ -1204,18 +1206,23 @@ describe('CreateAccountModal Vertex API key auth', () => {
     const wrapper = mountModal()
     const concurrencyInput = () =>
       wrapper.get<HTMLInputElement>('[data-tour="account-form-concurrency"] input')
+    const priorityInput = () =>
+      wrapper.get<HTMLInputElement>('[data-tour="account-form-priority"]')
 
-    // Default open: Anthropic OAuth -> concurrency 5
-    expect(Number(concurrencyInput().element.value)).toBe(5)
+    // Default open: Anthropic OAuth (Max 20x) -> concurrency 8, priority 1
+    expect(Number(concurrencyInput().element.value)).toBe(8)
+    expect(Number(priorityInput().element.value)).toBe(1)
 
-    // Switch to Grok OAuth -> concurrency 1
+    // Switch to Grok OAuth -> concurrency 1, priority 1
     await selectButtonByText(wrapper, 'Grok')
     expect(Number(concurrencyInput().element.value)).toBe(1)
+    expect(Number(priorityInput().element.value)).toBe(1)
 
-    // Switch to Anthropic API Key -> concurrency 10 + TLS fingerprint + warmup interception on by default
+    // Switch to Anthropic API Key -> Tier-2 overflow concurrency 30, load_factor 60, priority 2 + TLS fingerprint + warmup interception
     await selectButtonByText(wrapper, 'Anthropic')
     await selectButtonByText(wrapper, 'admin.accounts.claudeConsole')
-    expect(Number(concurrencyInput().element.value)).toBe(10)
+    expect(Number(concurrencyInput().element.value)).toBe(30)
+    expect(Number(priorityInput().element.value)).toBe(2)
 
     await wrapper.get('form#create-account-form input[type="text"]').setValue('anthropic console')
     await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-ant-api')
@@ -1223,7 +1230,9 @@ describe('CreateAccountModal Vertex API key auth', () => {
     await flushPromises()
 
     const payload = createAccountMock.mock.calls[0]?.[0]
-    expect(payload?.concurrency).toBe(10)
+    expect(payload?.concurrency).toBe(30)
+    expect(payload?.load_factor).toBe(60)
+    expect(payload?.priority).toBe(2)
     expect(payload?.extra?.enable_tls_fingerprint).toBe(true)
     expect(payload?.credentials?.intercept_warmup_requests).toBe(true)
     wrapper.unmount()

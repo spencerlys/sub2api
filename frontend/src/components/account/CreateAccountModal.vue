@@ -3304,7 +3304,7 @@
           <label class="input-label">{{ t('admin.accounts.loadFactor') }}</label>
           <input v-model.number="form.load_factor" type="number" min="1"
             class="input" :placeholder="String(form.concurrency || 1)"
-            @input="form.load_factor = (form.load_factor &amp;&amp; form.load_factor >= 1) ? form.load_factor : null" />
+            @input="loadFactorTouched = true; form.load_factor = (form.load_factor &amp;&amp; form.load_factor >= 1) ? form.load_factor : null" />
           <p class="input-hint">{{ t('admin.accounts.loadFactorHint') }}</p>
         </div>
         <div>
@@ -3315,6 +3315,7 @@
             min="1"
             class="input"
             data-tour="account-form-priority"
+            @input="priorityTouched = true; form.priority = Math.max(1, form.priority || 1)"
           />
           <p class="input-hint">{{ t('admin.accounts.priorityHint') }}</p>
         </div>
@@ -5045,17 +5046,17 @@ const antigravityMixedChannelConfirmed = ref(false)
 const showAdvancedOAuth = ref(false)
 const showGeminiHelpDialog = ref(false)
 
-// Quota control state (Anthropic OAuth/SetupToken only)
+// Quota control state (Anthropic OAuth/SetupToken only) — calibrated for Max 20x / Ultra 20x
 const windowCostEnabled = ref(false)
 const windowCostLimit = ref<number | null>(null)
 const windowCostStickyReserve = ref<number | null>(null)
 const sessionLimitEnabled = ref(true)
-const maxSessions = ref<number | null>(5)
+const maxSessions = ref<number | null>(8)
 const sessionIdleTimeout = ref<number | null>(10)
 const rpmLimitEnabled = ref(true)
-const baseRpm = ref<number | null>(50)
+const baseRpm = ref<number | null>(80)
 const rpmStrategy = ref<'tiered' | 'sticky_exempt'>('tiered')
-const rpmStickyBuffer = ref<number | null>(10)
+const rpmStickyBuffer = ref<number | null>(15)
 const userMsgQueueMode = ref('')
 const umqModeOptions = computed(() => [
   { value: '', label: t('admin.accounts.quotaControl.rpmLimit.umqModeOff') },
@@ -5072,9 +5073,9 @@ const customBaseUrlEnabled = ref(false)
 const customBaseUrl = ref('')
 
 // Gemini tier selection (used as fallback when auto-detection is unavailable/fails)
-const geminiTierGoogleOne = ref<'google_one_free' | 'google_ai_pro' | 'google_ai_ultra'>('google_one_free')
+const geminiTierGoogleOne = ref<'google_one_free' | 'google_ai_pro' | 'google_ai_ultra'>('google_ai_ultra')
 const geminiTierGcp = ref<'gcp_standard' | 'gcp_enterprise'>('gcp_standard')
-const geminiTierAIStudio = ref<'aistudio_free' | 'aistudio_paid'>('aistudio_free')
+const geminiTierAIStudio = ref<'aistudio_free' | 'aistudio_paid'>('aistudio_paid')
 
 const geminiSelectedTier = computed(() => {
   if (form.platform !== 'gemini') return ''
@@ -5191,30 +5192,32 @@ const tempUnschedPresets = computed(() => [
 ])
 
 const concurrencyTouched = ref(false)
+const loadFactorTouched = ref(false)
+const priorityTouched = ref(false)
 
-const defaultConcurrencyForAccount = (
+const defaultSchedulingTierForAccount = (
   platform: AccountPlatform,
   category: string,
   cnMode: string,
   openCodeMode: string,
   agType: string
-): number => {
+): { concurrency: number; loadFactor: number | null; priority: number } => {
   if (platform === 'grok' && category === 'oauth-based') {
-    return 1
+    return { concurrency: 1, loadFactor: null, priority: 1 }
   }
   if (platform === 'antigravity' && agType === 'upstream') {
-    return 10
+    return { concurrency: 30, loadFactor: 60, priority: 2 }
   }
-  if (category === 'oauth-based') {
-    return 5
+  const isSubscriptionTier =
+    category === 'oauth-based' ||
+    (platform === 'opencode_go' && openCodeMode === 'go') ||
+    ((platform === 'kimi' || platform === 'zhipu') && cnMode === 'coding')
+  if (isSubscriptionTier) {
+    // Max 20x / Ultra 20x primary subscription standard
+    return { concurrency: 8, loadFactor: 15, priority: 1 }
   }
-  if (platform === 'opencode_go' && openCodeMode === 'go') {
-    return 5
-  }
-  if ((platform === 'kimi' || platform === 'zhipu') && cnMode === 'coding') {
-    return 5
-  }
-  return 10
+  // Commercial pay-as-you-go API Key / Bedrock / Vertex Tier-2 elastic overflow standard
+  return { concurrency: 30, loadFactor: 60, priority: 2 }
 }
 
 const form = reactive({
@@ -5224,8 +5227,8 @@ const form = reactive({
   type: 'oauth' as AccountType, // Will be 'oauth', 'setup-token', or 'apikey'
   credentials: {} as Record<string, unknown>,
   proxy_id: null as number | null,
-  concurrency: 5,
-  load_factor: null as number | null,
+  concurrency: 8,
+  load_factor: 15 as number | null,
   priority: 1,
   rate_multiplier: 1,
   group_ids: [] as number[],
@@ -5235,8 +5238,15 @@ const form = reactive({
 watch(
   [() => form.platform, accountCategory, accountMode, openCodeAccountMode, antigravityAccountType],
   ([platform, category, cnMode, openCodeMode, agType]) => {
+    const tier = defaultSchedulingTierForAccount(platform, category, cnMode, openCodeMode, agType)
     if (!concurrencyTouched.value) {
-      form.concurrency = defaultConcurrencyForAccount(platform, category, cnMode, openCodeMode, agType)
+      form.concurrency = tier.concurrency
+    }
+    if (!loadFactorTouched.value) {
+      form.load_factor = tier.loadFactor
+    }
+    if (!priorityTouched.value) {
+      form.priority = tier.priority
     }
   }
 )
@@ -5393,7 +5403,9 @@ watch(
       if (!concurrencyTouched.value) {
         form.concurrency = 1
       }
-      form.load_factor = null
+      if (!loadFactorTouched.value) {
+        form.load_factor = null
+      }
     }
     if (newPlatform !== 'gemini' && newPlatform !== 'anthropic' && accountCategory.value === 'service_account') {
       accountCategory.value = 'oauth-based'
@@ -5823,14 +5835,16 @@ const submitCreateAccount = async (payload: CreateAccountRequest) => {
 const resetForm = () => {
   step.value = 1
   concurrencyTouched.value = false
+  loadFactorTouched.value = false
+  priorityTouched.value = false
   form.name = ''
   form.notes = ''
   form.platform = 'anthropic'
   form.type = 'oauth'
   form.credentials = {}
   form.proxy_id = null
-  form.concurrency = 5
-  form.load_factor = null
+  form.concurrency = 8
+  form.load_factor = 15
   form.priority = 1
   form.rate_multiplier = 1
   form.group_ids = []
@@ -5900,17 +5914,17 @@ const resetForm = () => {
   anthropicPassthroughEnabled.value = false
   anthropicAPIKeyAuthScheme.value = 'x_api_key'
   webSearchEmulationMode.value = 'default'
-  // Reset quota control state to optimal subscription protection defaults
+  // Reset quota control state to Max 20x / Ultra 20x subscription protection defaults
   windowCostEnabled.value = false
   windowCostLimit.value = null
   windowCostStickyReserve.value = null
   sessionLimitEnabled.value = true
-  maxSessions.value = 5
+  maxSessions.value = 8
   sessionIdleTimeout.value = 10
   rpmLimitEnabled.value = true
-  baseRpm.value = 50
+  baseRpm.value = 80
   rpmStrategy.value = 'tiered'
-  rpmStickyBuffer.value = 10
+  rpmStickyBuffer.value = 15
   userMsgQueueMode.value = ''
   tlsFingerprintEnabled.value = true
   tlsFingerprintProfileId.value = null
@@ -5933,9 +5947,9 @@ const resetForm = () => {
   tempUnschedEnabled.value = false
   tempUnschedRules.value = []
   geminiOAuthType.value = 'code_assist'
-  geminiTierGoogleOne.value = 'google_one_free'
+  geminiTierGoogleOne.value = 'google_ai_ultra'
   geminiTierGcp.value = 'gcp_standard'
-  geminiTierAIStudio.value = 'aistudio_free'
+  geminiTierAIStudio.value = 'aistudio_paid'
   oauth.resetState()
   openaiOAuth.resetState()
   geminiOAuth.resetState()
@@ -7546,7 +7560,7 @@ const handleAnthropicExchange = async (authCode: string) => {
 
     // Add RPM limit settings (0 signals explicit opt-out to backend default)
     if (rpmLimitEnabled.value) {
-      const DEFAULT_BASE_RPM = 50
+      const DEFAULT_BASE_RPM = 80
       extra.base_rpm = (baseRpm.value != null && baseRpm.value > 0)
         ? baseRpm.value
         : DEFAULT_BASE_RPM
@@ -7681,7 +7695,7 @@ const handleCookieAuth = async (sessionKey: string) => {
 
         // Add RPM limit settings (0 signals explicit opt-out to backend default)
         if (rpmLimitEnabled.value) {
-          const DEFAULT_BASE_RPM = 50
+          const DEFAULT_BASE_RPM = 80
           extra.base_rpm = (baseRpm.value != null && baseRpm.value > 0)
             ? baseRpm.value
             : DEFAULT_BASE_RPM

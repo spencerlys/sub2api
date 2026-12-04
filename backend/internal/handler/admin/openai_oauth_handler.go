@@ -356,9 +356,12 @@ func (h *OpenAIOAuthHandler) CreateAccountFromOAuth(c *gin.Context) {
 		name = "OpenAI OAuth Account"
 	}
 
+	var loadFactor *int
 	concurrency := req.Concurrency
 	if concurrency <= 0 {
-		concurrency = 5
+		concurrency = 8
+		lf := 15
+		loadFactor = &lf
 	}
 	priority := req.Priority
 	if priority <= 0 {
@@ -374,6 +377,7 @@ func (h *OpenAIOAuthHandler) CreateAccountFromOAuth(c *gin.Context) {
 		Extra:       map[string]any{"enable_tls_fingerprint": true},
 		ProxyID:     req.ProxyID,
 		Concurrency: concurrency,
+		LoadFactor:  loadFactor,
 		Priority:    priority,
 		GroupIDs:    req.GroupIDs,
 	})
@@ -443,13 +447,18 @@ func (h *OpenAIOAuthHandler) CreateAccountFromCodexPAT(c *gin.Context) {
 		"access_token_sha256": codexTokenFingerprint(req.AccessToken),
 	})
 
-	concurrency := 3
+	concurrency := 8
 	if req.Concurrency != nil {
 		concurrency = *req.Concurrency
 	}
-	priority := 50
+	priority := 1
 	if req.Priority != nil {
 		priority = *req.Priority
+	}
+	loadFactor := req.LoadFactor
+	if loadFactor == nil && req.Concurrency == nil {
+		lf := 15
+		loadFactor = &lf
 	}
 	skipDefaultGroupBind := false
 	if req.SkipDefaultGroupBind != nil {
@@ -467,7 +476,7 @@ func (h *OpenAIOAuthHandler) CreateAccountFromCodexPAT(c *gin.Context) {
 		Concurrency:           concurrency,
 		Priority:              priority,
 		RateMultiplier:        req.RateMultiplier,
-		LoadFactor:            req.LoadFactor,
+		LoadFactor:            loadFactor,
 		GroupIDs:              req.GroupIDs,
 		ExpiresAt:             req.ExpiresAt,
 		AutoPauseOnExpired:    req.AutoPauseOnExpired,

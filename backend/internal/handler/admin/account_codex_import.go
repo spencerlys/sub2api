@@ -173,13 +173,18 @@ func (h *AccountHandler) importCodexSessions(ctx context.Context, req CodexSessi
 	if req.UpdateExisting != nil {
 		updateExisting = *req.UpdateExisting
 	}
-	concurrency := 3
+	concurrency := 8
 	if req.Concurrency != nil {
 		concurrency = *req.Concurrency
 	}
-	priority := 50
+	priority := 1
 	if req.Priority != nil {
 		priority = *req.Priority
+	}
+	loadFactor := req.LoadFactor
+	if loadFactor == nil && req.Concurrency == nil {
+		lf := 15
+		loadFactor = &lf
 	}
 	credentialExtras := sanitizeCodexImportCredentialExtras(req.CredentialExtras)
 	skipDefaultGroupBind := false
@@ -339,7 +344,7 @@ func (h *AccountHandler) importCodexSessions(ctx context.Context, req CodexSessi
 			Concurrency:           concurrency,
 			Priority:              priority,
 			RateMultiplier:        req.RateMultiplier,
-			LoadFactor:            req.LoadFactor,
+			LoadFactor:            loadFactor,
 			GroupIDs:              req.GroupIDs,
 			ExpiresAt:             effectiveExpiresAt,
 			AutoPauseOnExpired:    autoPauseOnExpired,

@@ -353,17 +353,48 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 	return duplicate, nil
 }
 
-func normalizeAccountConcurrency(platform, accountType string, concurrency int) int {
+func isSubscriptionTierAccount(platform, accountType string, credentials map[string]any) bool {
+	if accountType == AccountTypeOAuth || accountType == AccountTypeSetupToken {
+		return true
+	}
+	if credentials != nil {
+		if mode, ok := credentials["account_mode"].(string); ok && (mode == "coding" || mode == "go") {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeAccountConcurrency(platform, accountType string, credentials map[string]any, concurrency int) int {
 	if concurrency > 0 {
 		return concurrency
 	}
 	if platform == PlatformGrok && accountType == AccountTypeOAuth {
 		return 1
 	}
-	if accountType == AccountTypeOAuth || accountType == AccountTypeSetupToken {
-		return 5
+	if isSubscriptionTierAccount(platform, accountType, credentials) {
+		return 8
 	}
-	return 10
+	return 30
+}
+
+func defaultAccountLoadFactor(platform, accountType string, credentials map[string]any) *int {
+	if platform == PlatformGrok && accountType == AccountTypeOAuth {
+		return nil
+	}
+	if isSubscriptionTierAccount(platform, accountType, credentials) {
+		v := 15
+		return &v
+	}
+	v := 60
+	return &v
+}
+
+func defaultAccountPriority(platform, accountType string, credentials map[string]any) int {
+	if isSubscriptionTierAccount(platform, accountType, credentials) {
+		return 1
+	}
+	return 2
 }
 
 func isNonPositiveExtraNumber(v any) bool {
@@ -381,17 +412,20 @@ func isNonPositiveExtraNumber(v any) bool {
 
 // applyOptimalAccountCreateDefaults ensures every newly created account (whether via
 // UI, direct Admin API, BatchCreate, OAuth/SSO/Codex import, or CRS sync) starts
-// with optimal fingerprint and anti-abuse protection while respecting explicit
-// opt-outs (false / 0).
-func applyOptimalAccountCreateDefaults(account *Account) {
+// with Max 20x / Ultra 20x primary subscription or Tier-2 commercial overflow defaults
+// while respecting explicit opt-outs (false / 0).
+func applyOptimalAccountCreateDefaults(account *Account, fillDefaultLoadFactor bool) {
 	if account == nil {
 		return
 	}
 	if account.Priority <= 0 {
-		account.Priority = 1
+		account.Priority = defaultAccountPriority(account.Platform, account.Type, account.Credentials)
 	}
 	if account.Concurrency <= 0 {
-		account.Concurrency = normalizeAccountConcurrency(account.Platform, account.Type, account.Concurrency)
+		account.Concurrency = normalizeAccountConcurrency(account.Platform, account.Type, account.Credentials, account.Concurrency)
+	}
+	if fillDefaultLoadFactor && account.LoadFactor == nil {
+		account.LoadFactor = defaultAccountLoadFactor(account.Platform, account.Type, account.Credentials)
 	}
 	if account.Extra == nil {
 		account.Extra = make(map[string]any)
@@ -407,7 +441,7 @@ func applyOptimalAccountCreateDefaults(account *Account) {
 			account.Extra["session_id_masking_enabled"] = true
 		}
 		if raw, exists := account.Extra["max_sessions"]; !exists {
-			account.Extra["max_sessions"] = 5
+			account.Extra["max_sessions"] = 8
 			if _, idleExists := account.Extra["session_idle_timeout_minutes"]; !idleExists {
 				account.Extra["session_idle_timeout_minutes"] = 10
 			}
@@ -416,12 +450,12 @@ func applyOptimalAccountCreateDefaults(account *Account) {
 			delete(account.Extra, "session_idle_timeout_minutes")
 		}
 		if raw, exists := account.Extra["base_rpm"]; !exists {
-			account.Extra["base_rpm"] = 50
+			account.Extra["base_rpm"] = 80
 			if _, stratExists := account.Extra["rpm_strategy"]; !stratExists {
 				account.Extra["rpm_strategy"] = "tiered"
 			}
 			if _, bufExists := account.Extra["rpm_sticky_buffer"]; !bufExists {
-				account.Extra["rpm_sticky_buffer"] = 10
+				account.Extra["rpm_sticky_buffer"] = 15
 			}
 		} else if isNonPositiveExtraNumber(raw) {
 			delete(account.Extra, "base_rpm")
@@ -522,12 +556,12 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		Credentials: input.Credentials,
 		Extra:       accountExtra,
 		ProxyID:     input.ProxyID,
-		Concurrency: normalizeAccountConcurrency(input.Platform, input.Type, input.Concurrency),
+		Concurrency: normalizeAccountConcurrency(input.Platform, input.Type, input.Credentials, input.Concurrency),
 		Priority:    input.Priority,
 		Status:      StatusActive,
 		Schedulable: true,
 	}
-	applyOptimalAccountCreateDefaults(account)
+	applyOptimalAccountCreateDefaults(account, input.LoadFactor == nil && input.Concurrency <= 0)
 	groupSync := input.GroupSyncEnabled != nil && *input.GroupSyncEnabled
 	if groupSync && input.ProbeEnabled != nil && !*input.ProbeEnabled {
 		return nil, ErrUpstreamBillingGroupSyncRequiresProbe
@@ -971,7 +1005,7 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	}
 	// 只在指针非 nil 时更新 Concurrency（支持设置为 0）
 	if input.Concurrency != nil {
-		account.Concurrency = normalizeAccountConcurrency(account.Platform, account.Type, *input.Concurrency)
+		account.Concurrency = normalizeAccountConcurrency(account.Platform, account.Type, account.Credentials, *input.Concurrency)
 	}
 	// 只在指针非 nil 时更新 Priority（支持设置为 0）
 	if input.Priority != nil {
@@ -1693,6 +1727,7 @@ func (s *adminServiceImpl) CreateShadow(ctx context.Context, parentID int64, opt
 		ProxyID:         parent.ProxyID,
 		Priority:        priority,
 		Concurrency:     concurrency,
+		LoadFactor:      cloneAccountValuePointer(parent.LoadFactor),
 		Schedulable:     true,
 		Extra: map[string]any{
 			openAILongContextBillingEnabledKey: parent.IsOpenAILongContextBillingEnabled(),
