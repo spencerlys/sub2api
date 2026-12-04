@@ -186,6 +186,7 @@ export default {
         opencode: 'OpenCode',
         ccSwitch: 'CC Switch',
         claudeDesktop: 'Claude Desktop',
+        antigravityIde: 'Antigravity IDE / Cursor',
         mobile: 'Mobile (iOS / Android)',
       },
       typesafe: {
@@ -196,8 +197,27 @@ export default {
         description: 'Configure API access for Antigravity group. Select the configuration method based on your client.',
         claudeCode: 'Claude Code',
         geminiCli: 'Gemini CLI',
+        modelComment: 'Alternatives: gemini-3-flash / gemini-2.5-pro / gemini-3.1-flash-image',
         claudeNote: 'These environment variables will be active in the current terminal session. For permanent configuration, add them to ~/.bashrc, ~/.zshrc, or the appropriate configuration file.',
-        geminiNote: 'These environment variables will be active in the current terminal session. For permanent configuration, add them to ~/.bashrc, ~/.zshrc, or the appropriate configuration file.',
+        geminiNote: 'Path rule: Gemini CLI appends /v1beta automatically, so omit /v1beta in GOOGLE_GEMINI_BASE_URL above; for Google SDK or raw REST calls, use the /antigravity/v1beta URL below.',
+        v1betaTitle: 'Google GenAI SDK / Native Gemini REST Clients (with /v1beta)',
+        v1betaHint: 'Use this versioned endpoint for native REST or image generation (gemini-3.1-flash-image); /antigravity/v1beta pins routing strictly to Antigravity nodes.',
+        geminiSteps: {
+          cliNoV1beta: 'Gemini CLI: use the first block below WITHOUT /v1beta (Gemini CLI appends /v1beta/models/... automatically; adding /v1beta causes a 404).',
+          sdkWithV1beta: 'Google GenAI SDK / Cherry Studio (Gemini mode) / Native image REST: use the second URL below WITH /antigravity/v1beta.'
+        },
+        ideWorkaround: {
+          description: 'Why the native Google Antigravity client cannot accept custom API keys directly, and how to use this key inside Antigravity IDE, Cursor, or Cherry Studio.',
+          openaiUrlTitle: 'Option 1: OpenAI-Compatible Base URL (Cursor / Cherry Studio / Cline, with /v1)',
+          anthropicUrlTitle: 'Option 2: Anthropic Base URL (Cline / Roo Code in Anthropic mode, without /v1)',
+          modelHint: 'Popular models: claude-sonnet-4-6, claude-opus-4-6, claude-sonnet-5-5, gemini-3.1-pro, gemini-3-flash',
+          steps: {
+            unsupported: 'The official Google Antigravity client (built-in IDE Agent panel, desktop app, and agy CLI) requires Google OAuth sign-in and does not support Bring-Your-Own-Key (BYOK) or custom Base URLs.',
+            workaround: 'Workaround: Because Antigravity IDE is built on VS Code, install the Cline, Roo Code, or Continue extension from its marketplace (or open Cursor / Cherry Studio) to use this key.',
+            openaiMode: 'Option 1 (Universal): Choose “OpenAI Compatible” and enter the /v1 Base URL below to access both Claude and Gemini models.',
+            anthropicMode: 'Option 2 (Native Thinking): Choose “Anthropic” in Cline / Roo Code and enter the /antigravity Base URL below (without /v1).'
+          }
+        }
       },
       gemini: {
         description: 'Add the following environment variables to your terminal profile or run directly in terminal to configure Gemini CLI access.',

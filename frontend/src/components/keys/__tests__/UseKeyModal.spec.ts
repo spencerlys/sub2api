@@ -1333,7 +1333,7 @@ describe('UseKeyModal Claude clients guide', () => {
     expect(wrapper.text()).toContain('keys.useKeyModal.mobile.steps.unsupported')
   })
 
-  it('provides CC Switch, Claude Code install, Claude Desktop, Gemini CLI, and Chatbox guides for antigravity keys', async () => {
+  it('provides CC Switch, Claude Code install, Claude Desktop, Gemini CLI (/v1beta split), Antigravity IDE workaround, and Chatbox guides for antigravity keys', async () => {
     const wrapper = mountAnthropic({ platform: 'antigravity' })
 
     // Default Claude Code tab includes install block + normalized /antigravity base URL (without /v1 prefix)
@@ -1351,11 +1351,24 @@ describe('UseKeyModal Claude clients guide', () => {
     await nextTick()
     expect(codeBlocks(wrapper)).toContain('https://gateway.example.test/antigravity')
 
-    // Gemini CLI tab points to /antigravity
+    // Gemini CLI tab explains no-/v1beta (for CLI) vs /antigravity/v1beta (for SDK/REST) and uses gemini-3.1-pro
     await findButton(wrapper, 'keys.useKeyModal.cliTabs.geminiCli')!.trigger('click')
     await nextTick()
-    expect(allCode(wrapper)).toContain('https://gateway.example.test/antigravity')
+    expect(wrapper.text()).toContain('keys.useKeyModal.antigravity.geminiSteps.cliNoV1beta')
+    expect(wrapper.text()).toContain('keys.useKeyModal.antigravity.geminiSteps.sdkWithV1beta')
+    expect(allCode(wrapper)).toContain('GEMINI_MODEL="gemini-3.1-pro"')
+    expect(codeBlocks(wrapper)).toContain('https://gateway.example.test/antigravity/v1beta')
     expect(allCode(wrapper)).not.toContain('https://gateway.example.test/v1/antigravity')
+
+    // Antigravity IDE / Cursor tab explains native BYOK limitation + Cline / Roo Code / Continue workaround
+    await findButton(wrapper, 'keys.useKeyModal.cliTabs.antigravityIde')!.trigger('click')
+    await nextTick()
+    expect(wrapper.find('nav[aria-label="Tabs"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('keys.useKeyModal.antigravity.ideWorkaround.steps.unsupported')
+    expect(wrapper.text()).toContain('keys.useKeyModal.antigravity.ideWorkaround.steps.workaround')
+    expect(codeBlocks(wrapper)).toContain('https://gateway.example.test/v1')
+    expect(codeBlocks(wrapper)).toContain('https://gateway.example.test/antigravity')
+    expect(codeBlocks(wrapper)).toContain('sk-guide-test')
 
     // Mobile Chatbox tab points to gateway root + /v1/chat/completions
     await findButton(wrapper, 'keys.useKeyModal.cliTabs.mobile')!.trigger('click')

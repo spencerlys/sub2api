@@ -536,7 +536,9 @@ const isClaudeClientsPlatform = computed(
 )
 const isClaudeAppTab = computed(() =>
   isClaudeClientsPlatform.value &&
-  (activeClientTab.value === 'claude-desktop' || activeClientTab.value === 'mobile')
+  (activeClientTab.value === 'claude-desktop' ||
+    activeClientTab.value === 'mobile' ||
+    activeClientTab.value === 'antigravity-ide')
 )
 const isCcSwitchTab = computed(() =>
   isClaudeClientsPlatform.value && activeClientTab.value === 'claude' && activeTab.value === 'ccswitch'
@@ -570,6 +572,7 @@ const clientTabs = computed((): TabConfig[] => {
         { id: 'claude', label: t('keys.useKeyModal.cliTabs.claudeCode'), icon: TerminalIcon },
         { id: 'claude-desktop', label: t('keys.useKeyModal.cliTabs.claudeDesktop'), icon: DesktopIcon },
         { id: 'gemini', label: t('keys.useKeyModal.cliTabs.geminiCli'), icon: SparkleIcon },
+        { id: 'antigravity-ide', label: t('keys.useKeyModal.cliTabs.antigravityIde'), icon: DesktopIcon },
         { id: 'codex', label: t('keys.useKeyModal.cliTabs.codexCli'), icon: TerminalIcon },
         { id: 'opencode', label: t('keys.useKeyModal.cliTabs.opencode'), icon: TerminalIcon },
         { id: 'mobile', label: t('keys.useKeyModal.cliTabs.mobile'), icon: PhoneIcon }
@@ -662,6 +665,9 @@ const platformDescription = computed(() => {
       return t('keys.useKeyModal.gemini.description')
     case 'antigravity':
       if (isCcSwitchTab.value) return t('keys.useKeyModal.ccSwitch.description')
+      if (activeClientTab.value === 'antigravity-ide') {
+        return t('keys.useKeyModal.antigravity.ideWorkaround.description')
+      }
       if (isClaudeAppTab.value) {
         return activeClientTab.value === 'mobile'
           ? t('keys.useKeyModal.mobile.description')
@@ -771,12 +777,32 @@ const currentGuide = computed((): GuideStep[] => {
       return isCcSwitchTab.value ? ccSwitchGuide() : claudeCodeInstallGuide()
     case 'claude-desktop':
       return claudeDesktopGuide()
+    case 'gemini':
+      return props.platform === 'antigravity' ? antigravityGeminiGuide() : []
+    case 'antigravity-ide':
+      return antigravityIdeGuide()
     case 'mobile':
       return mobileGuide()
     default:
       return []
   }
 })
+
+function antigravityGeminiGuide(): GuideStep[] {
+  return [
+    { text: t('keys.useKeyModal.antigravity.geminiSteps.cliNoV1beta') },
+    { text: t('keys.useKeyModal.antigravity.geminiSteps.sdkWithV1beta') }
+  ]
+}
+
+function antigravityIdeGuide(): GuideStep[] {
+  return [
+    { text: t('keys.useKeyModal.antigravity.ideWorkaround.steps.unsupported') },
+    { text: t('keys.useKeyModal.antigravity.ideWorkaround.steps.workaround') },
+    { text: t('keys.useKeyModal.antigravity.ideWorkaround.steps.openaiMode') },
+    { text: t('keys.useKeyModal.antigravity.ideWorkaround.steps.anthropicMode') }
+  ]
+}
 
 function claudeCodeInstallGuide(): GuideStep[] {
   return [
@@ -989,6 +1015,9 @@ const currentFiles = computed((): FileConfig[] => {
       return [generateGeminiCliContent(baseUrl, apiKey)]
     case 'antigravity': {
       const antigravityRoot = `${baseRoot}/antigravity`
+      if (activeClientTab.value === 'antigravity-ide') {
+        return generateAntigravityIdeWorkaroundFiles(apiBase, antigravityRoot, apiKey)
+      }
       if (activeClientTab.value === 'claude-desktop') {
         return generateClaudeDesktopFiles(antigravityRoot, apiKey)
       }
@@ -1003,7 +1032,19 @@ const currentFiles = computed((): FileConfig[] => {
         return generateRoutedCodexFiles(apiBase, apiKey, 'antigravity')
       }
       if (activeClientTab.value === 'gemini') {
-        return [generateGeminiCliContent(antigravityRoot, apiKey)]
+        return [
+          generateGeminiCliContent(
+            antigravityRoot,
+            apiKey,
+            'gemini-3.1-pro',
+            t('keys.useKeyModal.antigravity.modelComment')
+          ),
+          {
+            path: t('keys.useKeyModal.antigravity.v1betaTitle'),
+            content: `${antigravityRoot}/v1beta`,
+            hint: t('keys.useKeyModal.antigravity.v1betaHint')
+          }
+        ]
       }
       return generateAnthropicFiles(antigravityRoot, apiKey)
     }
@@ -1231,9 +1272,40 @@ function generateGrokClaudeFiles(baseUrl: string, apiKey: string): FileConfig[] 
   ]
 }
 
-function generateGeminiCliContent(baseUrl: string, apiKey: string): FileConfig {
-  const model = 'gemini-2.0-flash'
-  const modelComment = t('keys.useKeyModal.gemini.modelComment')
+function generateAntigravityIdeWorkaroundFiles(
+  apiBase: string,
+  antigravityRoot: string,
+  apiKey: string
+): FileConfig[] {
+  return [
+    {
+      path: t('keys.useKeyModal.antigravity.ideWorkaround.openaiUrlTitle'),
+      content: apiBase
+    },
+    {
+      path: t('keys.useKeyModal.antigravity.ideWorkaround.anthropicUrlTitle'),
+      content: antigravityRoot
+    },
+    {
+      path: t('keys.useKeyModal.fields.apiKey'),
+      content: apiKey
+    },
+    {
+      path: t('keys.useKeyModal.fields.modelId'),
+      content: 'claude-sonnet-4-6',
+      hint: t('keys.useKeyModal.antigravity.ideWorkaround.modelHint')
+    }
+  ]
+}
+
+function generateGeminiCliContent(
+  baseUrl: string,
+  apiKey: string,
+  defaultModel: string = 'gemini-2.5-flash',
+  customComment?: string
+): FileConfig {
+  const model = defaultModel
+  const modelComment = customComment || t('keys.useKeyModal.gemini.modelComment')
   let path: string
   let content: string
   let highlighted: string

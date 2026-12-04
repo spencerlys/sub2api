@@ -187,6 +187,7 @@ export default {
         opencode: 'OpenCode',
         ccSwitch: 'CC Switch',
         claudeDesktop: 'Claude Desktop',
+        antigravityIde: 'Antigravity IDE / Cursor',
         mobile: '手机（iOS / Android）'
       },
       typesafe: {
@@ -197,10 +198,29 @@ export default {
         description: '为 Antigravity 分组配置 API 访问。请根据您使用的客户端选择对应的配置方式。',
         claudeCode: 'Claude Code',
         geminiCli: 'Gemini CLI',
+        modelComment: '可选：gemini-3-flash / gemini-2.5-pro / gemini-3.1-flash-image',
         claudeNote:
           '这些环境变量将在当前终端会话中生效。如需永久配置，请将其添加到 ~/.bashrc、~/.zshrc 或相应的配置文件中。',
         geminiNote:
-          '这些环境变量将在当前终端会话中生效。如需永久配置，请将其添加到 ~/.bashrc、~/.zshrc 或相应的配置文件中。'
+          '注意区分路径：Gemini CLI 会自动拼接 /v1beta，因此上方 GOOGLE_GEMINI_BASE_URL 不要加 /v1beta；若使用 Google SDK / REST 直调，请使用下方的 /antigravity/v1beta 地址。',
+        v1betaTitle: 'Google GenAI SDK / 第三方 Gemini 原生客户端（需带 /v1beta）',
+        v1betaHint: '生图（gemini-3.1-flash-image）或 REST 直调请拼在此路径后；与 /v1beta 相比，/antigravity/v1beta 额外锁定只走 Antigravity 节点防串台。',
+        geminiSteps: {
+          cliNoV1beta: '终端 Gemini CLI：使用下方第一段命令，地址末尾【不要】加 /v1beta（CLI 内部会自动拼接 /v1beta/models/...，多加会报 404）。',
+          sdkWithV1beta: 'Google GenAI SDK / Cherry Studio（Gemini 模式）/ 原生生图 REST：使用下方第二个带 /v1beta 的专用地址（支持 gemini-3.1-pro 与 gemini-3.1-flash-image）。'
+        },
+        ideWorkaround: {
+          description: '关于 Google Antigravity 原生客户端限制，以及在 Antigravity IDE / Cursor / Cherry Studio 中使用此密钥的方法。',
+          openaiUrlTitle: '方案一：OpenAI 兼容 Base URL（Cursor / Cherry Studio / Cline 通用，带 /v1）',
+          anthropicUrlTitle: '方案二：Anthropic 兼容 Base URL（Cline / Roo Code 选 Anthropic 模式，不带 /v1）',
+          modelHint: '常用模型：claude-sonnet-4-6、claude-opus-4-6、claude-sonnet-5-5、gemini-3.1-pro、gemini-3-flash',
+          steps: {
+            unsupported: 'Google 官方 Antigravity 原生客户端（自带 Agent 面板、桌面端与 agy CLI）强制绑定 Google OAuth 登录，官方不支持填入第三方 API Key（BYOK）或自定义 Base URL。',
+            workaround: '变通方法：Antigravity IDE 基于 VS Code，可在其左侧扩展市场安装 Cline、Roo Code 或 Continue 插件（或直接在 Cursor / Cherry Studio 中配置）来接入本密钥。',
+            openaiMode: '方案一（推荐通用）：在插件或 Cursor / Cherry Studio 中选择“OpenAI Compatible”，Base URL 填下方带 /v1 的地址，即可同时调用 Claude 与 Gemini 全系模型。',
+            anthropicMode: '方案二（原生思维链）：在 Cline / Roo Code 中选择“Anthropic”提供商，Base URL 填下方带 /antigravity 的地址（末尾不加 /v1）。'
+          }
+        }
       },
       gemini: {
         description:
