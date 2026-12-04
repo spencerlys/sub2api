@@ -562,6 +562,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/account-tiers',
+    name: 'AdminAccountTiers',
+    component: () => import('@/views/admin/AccountTierPresetsView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Account Tier Presets',
+      titleKey: 'admin.accountTiers.title',
+      descriptionKey: 'admin.accountTiers.description'
+    }
+  },
+  {
     path: '/admin/finance',
     name: 'AdminFinance',
     component: () => import('@/views/admin/FinanceView.vue'),

@@ -183,6 +183,7 @@ export default {
     subscriptions: 'Subscriptions',
     accounts: 'Accounts',
     accountHealth: 'Account Health',
+    accountTiers: 'Account Tiers',
     finance: 'Finance',
     plugins: 'Plugins',
     proxies: 'Proxies',

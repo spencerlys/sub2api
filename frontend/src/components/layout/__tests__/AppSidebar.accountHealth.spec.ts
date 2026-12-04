@@ -118,4 +118,12 @@ describe('AppSidebar account health entry', () => {
     expect(wrapper.find('a[data-to="/admin/accounts"].sidebar-link').classes()).toContain('sidebar-link-active')
     expect(wrapper.find('a[data-to="/admin/accounts/health"]').classes()).not.toContain('sidebar-link-active')
   })
+
+  it('shows Account Tiers link to admin only and hides it from owner', async () => {
+    const adminWrapper = await mountSidebar('admin', '/admin/accounts')
+    expect(adminWrapper.find('a[data-to="/admin/account-tiers"]').exists()).toBe(true)
+
+    const ownerWrapper = await mountSidebar('owner', '/admin/accounts')
+    expect(ownerWrapper.find('a[data-to="/admin/account-tiers"]').exists()).toBe(false)
+  })
 })

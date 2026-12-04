@@ -2,6 +2,7 @@ import overview from './overview'
 import channels from './channels'
 import accounts from './accounts'
 import accountHealth from './accountHealth'
+import accountTiers from './accountTiers'
 import finance from './finance'
 import resources from './resources'
 import ops from './ops'
@@ -15,6 +16,7 @@ export default {
   ...channels,
   ...accounts,
   ...accountHealth,
+  ...accountTiers,
   ...finance,
   ...resources,
   ...ops,
