@@ -4337,7 +4337,10 @@ const withTLSFingerprintExtra = (
   extra: Record<string, unknown> | undefined,
   type: string
 ): Record<string, unknown> | undefined => {
-  if (type === 'bedrock' || !tlsFingerprintEnabled.value) return extra
+  if (type === 'bedrock') return extra
+  if (!tlsFingerprintEnabled.value) {
+    return { ...(extra || {}), enable_tls_fingerprint: false }
+  }
   const next: Record<string, unknown> = { ...(extra || {}), enable_tls_fingerprint: true }
   if (tlsFingerprintProfileId.value) {
     next.tls_fingerprint_profile_id = tlsFingerprintProfileId.value
@@ -6722,6 +6725,7 @@ const handleGrokImportSSO = async (ssoInput: string) => {
       proxy_id: form.proxy_id,
       group_ids: form.group_ids,
       credentials,
+      extra: withTLSFingerprintExtra(withUpstreamRequestIdHeader(undefined), 'oauth'),
       concurrency: form.concurrency,
       load_factor: form.load_factor ?? undefined,
       priority: form.priority,
@@ -7313,6 +7317,18 @@ const handleAntigravityValidateRT = async (refreshTokenInput: string) => {
 
         const credentials = antigravityOAuth.buildCredentials(tokenInfo, refreshTokens[i])
         applyAntigravityProjectID(credentials, antigravityProjectId.value, 'create')
+        applyInterceptWarmup(credentials, interceptWarmupRequests.value, 'create')
+        if (!interceptWarmupRequests.value) {
+          credentials.intercept_warmup_requests = false
+        }
+        const antigravityModelMapping = buildModelMappingObject(
+          'mapping',
+          [],
+          antigravityModelMappings.value
+        )
+        if (antigravityModelMapping) {
+          credentials.model_mapping = antigravityModelMapping
+        }
         applyHeaderOverride(credentials, headerOverrideEnabled.value, headerOverrideRows.value, 'create')
         
         // Generate account name with index for batch
@@ -7431,6 +7447,9 @@ const handleAntigravityExchange = async (authCode: string) => {
 		const credentials = antigravityOAuth.buildCredentials(tokenInfo)
 		applyAntigravityProjectID(credentials, antigravityProjectId.value, 'create')
 		applyInterceptWarmup(credentials, interceptWarmupRequests.value, 'create')
+		if (!interceptWarmupRequests.value) {
+			credentials.intercept_warmup_requests = false
+		}
 		// Antigravity 只使用映射模式
 		const antigravityModelMapping = buildModelMappingObject(
 			'mapping',
@@ -7517,15 +7536,17 @@ const handleAnthropicExchange = async (authCode: string) => {
       extra.window_cost_sticky_reserve = windowCostStickyReserve.value ?? 10
     }
 
-    // Add session limit settings
+    // Add session limit settings (0 signals explicit opt-out to backend default)
     if (sessionLimitEnabled.value && maxSessions.value != null && maxSessions.value > 0) {
       extra.max_sessions = maxSessions.value
-      extra.session_idle_timeout_minutes = sessionIdleTimeout.value ?? 5
+      extra.session_idle_timeout_minutes = sessionIdleTimeout.value ?? 10
+    } else {
+      extra.max_sessions = 0
     }
 
-    // Add RPM limit settings
+    // Add RPM limit settings (0 signals explicit opt-out to backend default)
     if (rpmLimitEnabled.value) {
-      const DEFAULT_BASE_RPM = 15
+      const DEFAULT_BASE_RPM = 50
       extra.base_rpm = (baseRpm.value != null && baseRpm.value > 0)
         ? baseRpm.value
         : DEFAULT_BASE_RPM
@@ -7533,6 +7554,8 @@ const handleAnthropicExchange = async (authCode: string) => {
       if (rpmStickyBuffer.value != null && rpmStickyBuffer.value > 0) {
         extra.rpm_sticky_buffer = rpmStickyBuffer.value
       }
+    } else {
+      extra.base_rpm = 0
     }
 
     // UMQ mode（独立于 RPM）
@@ -7546,12 +7569,12 @@ const handleAnthropicExchange = async (authCode: string) => {
       if (tlsFingerprintProfileId.value) {
         extra.tls_fingerprint_profile_id = tlsFingerprintProfileId.value
       }
+    } else {
+      extra.enable_tls_fingerprint = false
     }
 
     // Add session ID masking settings
-    if (sessionIdMaskingEnabled.value) {
-      extra.session_id_masking_enabled = true
-    }
+    extra.session_id_masking_enabled = sessionIdMaskingEnabled.value
 
     // Add cache TTL override settings
     if (cacheTTLOverrideEnabled.value) {
@@ -7567,6 +7590,9 @@ const handleAnthropicExchange = async (authCode: string) => {
 
     const credentials: Record<string, unknown> = { ...tokenInfo }
     applyInterceptWarmup(credentials, interceptWarmupRequests.value, 'create')
+    if (!interceptWarmupRequests.value) {
+      credentials.intercept_warmup_requests = false
+    }
     await createAccountAndFinish(form.platform, addMethod.value as AccountType, credentials, extra)
   } catch (error: any) {
     oauth.error.value = error.response?.data?.detail || t('admin.accounts.oauth.authFailed')
@@ -7645,15 +7671,17 @@ const handleCookieAuth = async (sessionKey: string) => {
           extra.window_cost_sticky_reserve = windowCostStickyReserve.value ?? 10
         }
 
-        // Add session limit settings
+        // Add session limit settings (0 signals explicit opt-out to backend default)
         if (sessionLimitEnabled.value && maxSessions.value != null && maxSessions.value > 0) {
           extra.max_sessions = maxSessions.value
-          extra.session_idle_timeout_minutes = sessionIdleTimeout.value ?? 5
+          extra.session_idle_timeout_minutes = sessionIdleTimeout.value ?? 10
+        } else {
+          extra.max_sessions = 0
         }
 
-        // Add RPM limit settings
+        // Add RPM limit settings (0 signals explicit opt-out to backend default)
         if (rpmLimitEnabled.value) {
-          const DEFAULT_BASE_RPM = 15
+          const DEFAULT_BASE_RPM = 50
           extra.base_rpm = (baseRpm.value != null && baseRpm.value > 0)
             ? baseRpm.value
             : DEFAULT_BASE_RPM
@@ -7661,6 +7689,8 @@ const handleCookieAuth = async (sessionKey: string) => {
           if (rpmStickyBuffer.value != null && rpmStickyBuffer.value > 0) {
             extra.rpm_sticky_buffer = rpmStickyBuffer.value
           }
+        } else {
+          extra.base_rpm = 0
         }
 
         // UMQ mode（独立于 RPM）
@@ -7674,12 +7704,12 @@ const handleCookieAuth = async (sessionKey: string) => {
           if (tlsFingerprintProfileId.value) {
             extra.tls_fingerprint_profile_id = tlsFingerprintProfileId.value
           }
+        } else {
+          extra.enable_tls_fingerprint = false
         }
 
         // Add session ID masking settings
-        if (sessionIdMaskingEnabled.value) {
-          extra.session_id_masking_enabled = true
-        }
+        extra.session_id_masking_enabled = sessionIdMaskingEnabled.value
 
         // Add cache TTL override settings
         if (cacheTTLOverrideEnabled.value) {
@@ -7697,6 +7727,9 @@ const handleCookieAuth = async (sessionKey: string) => {
 
         const credentials: Record<string, unknown> = { ...tokenInfo }
         applyInterceptWarmup(credentials, interceptWarmupRequests.value, 'create')
+        if (!interceptWarmupRequests.value) {
+          credentials.intercept_warmup_requests = false
+        }
         applyHeaderOverride(credentials, headerOverrideEnabled.value, headerOverrideRows.value, 'create')
         if (tempUnschedEnabled.value) {
           credentials.temp_unschedulable_enabled = true

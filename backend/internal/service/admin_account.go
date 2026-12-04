@@ -354,12 +354,94 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 }
 
 func normalizeAccountConcurrency(platform, accountType string, concurrency int) int {
+	if concurrency > 0 {
+		return concurrency
+	}
 	if platform == PlatformGrok && accountType == AccountTypeOAuth {
-		if concurrency <= 0 {
-			return 1
+		return 1
+	}
+	if accountType == AccountTypeOAuth || accountType == AccountTypeSetupToken {
+		return 5
+	}
+	return 10
+}
+
+func isNonPositiveExtraNumber(v any) bool {
+	switch n := v.(type) {
+	case int:
+		return n <= 0
+	case int64:
+		return n <= 0
+	case float64:
+		return n <= 0
+	default:
+		return false
+	}
+}
+
+// applyOptimalAccountCreateDefaults ensures every newly created account (whether via
+// UI, direct Admin API, BatchCreate, OAuth/SSO/Codex import, or CRS sync) starts
+// with optimal fingerprint and anti-abuse protection while respecting explicit
+// opt-outs (false / 0).
+func applyOptimalAccountCreateDefaults(account *Account) {
+	if account == nil {
+		return
+	}
+	if account.Priority <= 0 {
+		account.Priority = 1
+	}
+	if account.Concurrency <= 0 {
+		account.Concurrency = normalizeAccountConcurrency(account.Platform, account.Type, account.Concurrency)
+	}
+	if account.Extra == nil {
+		account.Extra = make(map[string]any)
+	}
+	isBedrock := account.Platform == PlatformAnthropic && account.Type == AccountTypeBedrock
+	if !isBedrock {
+		if _, exists := account.Extra["enable_tls_fingerprint"]; !exists {
+			account.Extra["enable_tls_fingerprint"] = true
 		}
 	}
-	return concurrency
+	if account.Platform == PlatformAnthropic && (account.Type == AccountTypeOAuth || account.Type == AccountTypeSetupToken) {
+		if _, exists := account.Extra["session_id_masking_enabled"]; !exists {
+			account.Extra["session_id_masking_enabled"] = true
+		}
+		if raw, exists := account.Extra["max_sessions"]; !exists {
+			account.Extra["max_sessions"] = 5
+			if _, idleExists := account.Extra["session_idle_timeout_minutes"]; !idleExists {
+				account.Extra["session_idle_timeout_minutes"] = 10
+			}
+		} else if isNonPositiveExtraNumber(raw) {
+			delete(account.Extra, "max_sessions")
+			delete(account.Extra, "session_idle_timeout_minutes")
+		}
+		if raw, exists := account.Extra["base_rpm"]; !exists {
+			account.Extra["base_rpm"] = 50
+			if _, stratExists := account.Extra["rpm_strategy"]; !stratExists {
+				account.Extra["rpm_strategy"] = "tiered"
+			}
+			if _, bufExists := account.Extra["rpm_sticky_buffer"]; !bufExists {
+				account.Extra["rpm_sticky_buffer"] = 10
+			}
+		} else if isNonPositiveExtraNumber(raw) {
+			delete(account.Extra, "base_rpm")
+			delete(account.Extra, "rpm_strategy")
+			delete(account.Extra, "rpm_sticky_buffer")
+		}
+		if account.Credentials == nil {
+			account.Credentials = make(map[string]any)
+		}
+		if _, exists := account.Credentials["intercept_warmup_requests"]; !exists {
+			account.Credentials["intercept_warmup_requests"] = true
+		}
+	} else if account.Platform == PlatformAntigravity && account.Type == AccountTypeOAuth {
+		if account.Credentials == nil {
+			account.Credentials = make(map[string]any)
+		}
+		if _, exists := account.Credentials["intercept_warmup_requests"]; !exists {
+			account.Credentials["intercept_warmup_requests"] = true
+		}
+	}
 }
 
 // ValidateOpenAILongContextBillingExtra validates the OpenAI account billing flag when present.
@@ -445,6 +527,7 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		Status:      StatusActive,
 		Schedulable: true,
 	}
+	applyOptimalAccountCreateDefaults(account)
 	groupSync := input.GroupSyncEnabled != nil && *input.GroupSyncEnabled
 	if groupSync && input.ProbeEnabled != nil && !*input.ProbeEnabled {
 		return nil, ErrUpstreamBillingGroupSyncRequiresProbe
