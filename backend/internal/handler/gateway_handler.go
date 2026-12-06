@@ -1231,7 +1231,7 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		return
 	}
 	if platform == service.PlatformAntigravity {
-		writeModelsListResponse(c, antigravity.DefaultModels())
+		writeModelsListResponse(c, filterAntigravityLatestModels(antigravity.DefaultModels()))
 		return
 	}
 
@@ -1621,7 +1621,37 @@ func buildAntigravityModelsCatalog(modelIDs []string) []antigravity.ClaudeModel 
 	return models
 }
 
-// AntigravityModels 返回 Antigravity 当前分组实际可调度的模型目录（无账号映射时回退默认目录）
+// antigravityLatestModelPrefixes are the model families advertised by the
+// Antigravity catalog: Gemini 4 (Neon / Hydrogen / Carbon) and Claude 5.5.
+// Legacy IDs stay routable through account model_mapping, but are not listed.
+var antigravityLatestModelPrefixes = []string{
+	"gemini-4-neon",
+	"gemini-4-hydrogen",
+	"gemini-4-carbon",
+	"claude-opus-5-5",
+	"claude-sonnet-5-5",
+}
+
+func isAntigravityLatestModel(id string) bool {
+	for _, prefix := range antigravityLatestModelPrefixes {
+		if id == prefix || strings.HasPrefix(id, prefix+"-") {
+			return true
+		}
+	}
+	return false
+}
+
+func filterAntigravityLatestModels(models []antigravity.ClaudeModel) []antigravity.ClaudeModel {
+	out := make([]antigravity.ClaudeModel, 0, len(models))
+	for _, m := range models {
+		if isAntigravityLatestModel(m.ID) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// AntigravityModels 返回 Antigravity 当前分组实际可调度的最新模型目录（无账号映射时回退默认目录）
 // GET /antigravity/models, GET /antigravity/v1/models, GET /antigravity/v1/models/:model
 // 分组级模型白名单开启时按白名单过滤。
 func (h *GatewayHandler) AntigravityModels(c *gin.Context) {
@@ -1651,6 +1681,8 @@ func (h *GatewayHandler) AntigravityModels(c *gin.Context) {
 			}
 		}
 		models = filtered
+	} else if latest := filterAntigravityLatestModels(models); len(latest) > 0 {
+		models = latest
 	}
 	writeModelsListResponse(c, models)
 }

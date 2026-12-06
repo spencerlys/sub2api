@@ -307,11 +307,25 @@ func TestAntigravitySystemIdentityAcrossProtocols(t *testing.T) {
 						}
 						require.NoError(t, err)
 						systemText := gjson.GetBytes(forwarded, "request.systemInstruction.parts").Raw
-						require.Contains(t, systemText, "You are an AI agent.")
-						require.Contains(t, systemText, "Keep GPT-5.6, gpt-6 and Claude model ids unchanged.")
-						require.NotContains(t, systemText, identity)
-						require.NotContains(t, systemText, "x-anthropic-billing-header:")
-						require.Equal(t, identity, gjson.GetBytes(forwarded, "request.contents.0.parts.0.text").String())
+						if protocol == "messages" || !strings.HasPrefix(model, "gemini-") {
+							require.Contains(t, systemText, "You are Antigravity")
+							require.NotContains(t, systemText, identity)
+							require.NotContains(t, systemText, "Keep GPT-5.6, gpt-6 and Claude model ids unchanged.")
+							require.NotContains(t, systemText, "x-anthropic-billing-header:")
+							injectedSystem := gjson.GetBytes(forwarded, "request.contents.0.parts.0.text").String()
+							require.True(t, strings.HasPrefix(injectedSystem, "<system_instructions>\n"))
+							require.Contains(t, injectedSystem, "You are an AI agent.")
+							require.Contains(t, injectedSystem, "Keep GPT-5.6, gpt-6 and Claude model ids unchanged.")
+							require.NotContains(t, injectedSystem, identity)
+							require.NotContains(t, injectedSystem, "x-anthropic-billing-header:")
+							require.Equal(t, identity, gjson.GetBytes(forwarded, "request.contents.0.parts.1.text").String())
+						} else {
+							require.Contains(t, systemText, "You are an AI agent.")
+							require.Contains(t, systemText, "Keep GPT-5.6, gpt-6 and Claude model ids unchanged.")
+							require.NotContains(t, systemText, identity)
+							require.NotContains(t, systemText, "x-anthropic-billing-header:")
+							require.Equal(t, identity, gjson.GetBytes(forwarded, "request.contents.0.parts.0.text").String())
+						}
 						require.Equal(t, model, gjson.GetBytes(forwarded, "model").String())
 					})
 				}
@@ -425,18 +439,24 @@ func TestAntigravitySystemIdentityMultipleBlocksForward(test *testing.T) {
 						require.Contains(test, systemTexts[0], "You are Antigravity")
 						systemTexts = systemTexts[1:]
 						if protocol == "messages" {
-							require.GreaterOrEqual(test, len(systemTexts), 2)
+							require.Len(test, systemTexts, 2)
 							require.Contains(test, systemTexts[0], "Below are your system instructions.")
-							require.Equal(test, "\n--- [SYSTEM_PROMPT_END] ---", systemTexts[len(systemTexts)-1])
-							systemTexts = systemTexts[1 : len(systemTexts)-1]
+							require.Equal(test, "\n--- [SYSTEM_PROMPT_END] ---", systemTexts[1])
+							wantWrapped := "<system_instructions>\n" + strings.Join(wantTexts, "\n\n") + "\n</system_instructions>"
+							require.Equal(test, wantWrapped, gjson.GetBytes(forwarded, "request.contents.0.parts.0.text").String())
+							require.Equal(test, userText, gjson.GetBytes(forwarded, "request.contents.0.parts.1.text").String())
+						} else {
+							require.Equal(test, strings.Join(wantTexts, "\n\n"), strings.Join(systemTexts, "\n"))
+							require.Equal(test, userText, gjson.GetBytes(forwarded, "request.contents.0.parts.0.text").String())
 						}
+					} else {
+						separator := "\n\n"
+						if protocol == "messages" {
+							separator = "\n"
+						}
+						require.Equal(test, strings.Join(wantTexts, separator), strings.Join(systemTexts, "\n"))
+						require.Equal(test, userText, gjson.GetBytes(forwarded, "request.contents.0.parts.0.text").String())
 					}
-					separator := "\n\n"
-					if protocol == "messages" {
-						separator = "\n"
-					}
-					require.Equal(test, strings.Join(wantTexts, separator), strings.Join(systemTexts, "\n"))
-					require.Equal(test, userText, gjson.GetBytes(forwarded, "request.contents.0.parts.0.text").String())
 					require.Equal(test, userText, gjson.GetBytes(forwarded, "request.tools.0.functionDeclarations.0.description").String())
 					require.Equal(test, model, gjson.GetBytes(forwarded, "model").String())
 				})

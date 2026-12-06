@@ -601,6 +601,9 @@ func (s *AntigravityGatewayService) buildClaudeTestRequest(projectID, mappedMode
 
 func (s *AntigravityGatewayService) getClaudeTransformOptions(ctx context.Context) antigravity.TransformOptions {
 	opts := antigravity.DefaultTransformOptions()
+	// Antigravity rejects Claude Code's prompt inside systemInstruction (bare 429);
+	// forward the client system prompt in the first user turn instead.
+	opts.ClientSystemInContents = true
 	if group, ok := ctx.Value(ctxkey.Group).(*Group); ok && group != nil {
 		opts.EnableMCPXML = group.MCPXMLInject
 	}

@@ -524,7 +524,10 @@ func (s *GeminiMessagesCompatService) AntigravityGeminiModelIDs(ctx context.Cont
 		if account.Platform != PlatformAntigravity || (requireMixed && !account.IsMixedSchedulingEnabled()) {
 			continue
 		}
-		for model := range account.GetModelMapping() {
+		for model, target := range account.GetModelMapping() {
+			if account.isAntigravityInjectedDefaultPassthrough(model, target) && !strings.HasPrefix(model, "gemini-4-") {
+				continue
+			}
 			if isAntigravityGeminiModel(model) {
 				seen[model] = struct{}{}
 			}

@@ -1679,6 +1679,8 @@ func TestAntigravityModels_UsesAccountLiveMappingsAndSingleModelLookup(t *testin
 								"gemini-4-hydrogen-xhigh": "gemini-4-hydrogen-xhigh",
 								"gemini-4-carbon-high":    "gemini-4-carbon-high",
 								"claude-sonnet-5-5-high":  "claude-sonnet-5-5-high",
+								"gemini-2.5-flash":        "gemini-2.5-flash",
+								"claude-sonnet-4-6":       "claude-sonnet-4-6",
 								"custom-ag-preview":       "gemini-4-neon-high",
 								"claude-*":                "claude-sonnet-5-5-high",
 							},
@@ -1707,8 +1709,28 @@ func TestAntigravityModels_UsesAccountLiveMappingsAndSingleModelLookup(t *testin
 	require.Contains(t, ids, "gemini-4-hydrogen-xhigh")
 	require.Contains(t, ids, "gemini-4-carbon-high")
 	require.Contains(t, ids, "claude-sonnet-5-5-high")
-	require.Contains(t, ids, "custom-ag-preview")
+	require.NotContains(t, ids, "gemini-2.5-flash")
+	require.NotContains(t, ids, "claude-sonnet-4-6")
+	require.NotContains(t, ids, "custom-ag-preview")
 	require.NotContains(t, ids, "claude-*")
+
+	// /v1/models on an Antigravity group suppresses runtime-injected legacy 3.x passthroughs while honoring explicit entries.
+	recV1 := httptest.NewRecorder()
+	cV1, _ := gin.CreateTestContext(recV1)
+	cV1.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	cV1.Set(string(middleware2.ContextKeyAPIKey), &service.APIKey{
+		Group: &service.Group{ID: groupID, Platform: service.PlatformAntigravity},
+	})
+	h.Models(cV1)
+	require.Equal(t, http.StatusOK, recV1.Code)
+	var gotV1 gatewayModelsResponseForTest
+	require.NoError(t, json.Unmarshal(recV1.Body.Bytes(), &gotV1))
+	idsV1 := modelIDsForTest(gotV1.Data)
+	require.Contains(t, idsV1, "gemini-4-neon-high")
+	require.Contains(t, idsV1, "claude-sonnet-5-5-high")
+	require.NotContains(t, idsV1, "gemini-3-flash")
+	require.NotContains(t, idsV1, "gemini-3.8-flash-high")
+	require.NotContains(t, idsV1, "claude-*")
 
 	// Single model retrieval (/antigravity/v1/models/:model)
 	recSingle := httptest.NewRecorder()
