@@ -803,12 +803,29 @@ Sub2API 支持 [Antigravity](https://antigravity.so/) 账户，授权后可通�
 | `/antigravity/v1/messages` | Claude 模型 |
 | `/antigravity/v1beta/` | Gemini 模型 |
 
+### Antigravity CLI（`agy`），Gemini 模型推荐
+
+Google 官方的 Antigravity CLI 支持「自定义 Gemini 兼容端点 + API Key」，用户可以用它代替 Claude Code。Antigravity 桌面端不支持，只有 CLI 可以。
+
+```bash
+# ~/.gemini/antigravity-cli/settings.json  ->  { "modelProvider": "gemini" }
+export GOOGLE_GEMINI_BASE_URL="http://localhost:8080/antigravity"   # 不要加 /v1beta
+export GEMINI_API_KEY="sk-xxx"
+agy --model gemini-4-neon-high
+```
+
+通过自定义端点时 CLI 只使用 Gemini 协议，无法调用 Claude 5.5 模型。
+
 ### Claude Code 配置示例
 
 ```bash
 export ANTHROPIC_BASE_URL="http://localhost:8080/antigravity"
 export ANTHROPIC_AUTH_TOKEN="sk-xxx"
 ```
+
+### 账号设置
+
+Antigravity 账号与 Anthropic 账号的配置相互隔离：新建的 Antigravity OAuth 账号默认并发 1 / 负载因子 1，且永远不使用 TLS 指纹（该指纹模拟的是 Claude Code 的 Node.js 客户端）。可在「管理后台 → 套餐档位调优」的 Antigravity 标签页中逐步上调。
 
 ### 混合调度模式
 

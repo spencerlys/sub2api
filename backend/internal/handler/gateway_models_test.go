@@ -2053,3 +2053,16 @@ func TestGatewayModels_CompositeCodexRouteLookupErrorKeepsFallback(t *testing.T)
 		})
 	}
 }
+
+func TestIsAntigravityLatestModel_ListsGuideModels(t *testing.T) {
+	for _, id := range []string{
+		"gemini-4-neon-high", "gemini-4-carbon-high", "gemini-4-hydrogen-low",
+		"gemini-3.1-flash-image", "claude-opus-5-5-high", "claude-sonnet-5-5-low",
+		"claude-fable-5", "claude-fable-5-1",
+	} {
+		require.True(t, isAntigravityLatestModel(id), id)
+	}
+	for _, id := range []string{"gemini-3-flash", "gemini-3.8-flash-high", "claude-sonnet-4-6", "claude-fable-50"} {
+		require.False(t, isAntigravityLatestModel(id), id)
+	}
+}

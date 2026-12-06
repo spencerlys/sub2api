@@ -187,7 +187,8 @@ export default {
         opencode: 'OpenCode',
         ccSwitch: 'CC Switch',
         claudeDesktop: 'Claude Desktop',
-        antigravityIde: 'Antigravity IDE / Cursor',
+        antigravityCli: 'Antigravity CLI（agy）· 推荐',
+        antigravityIde: 'Antigravity 桌面端 / Cursor',
         mobile: '手机（iOS / Android）'
       },
       typesafe: {
@@ -195,12 +196,12 @@ export default {
         note: 'System One 不支持流式请求，也不兼容 Chat Completions、Responses、Claude Code 或 Codex 客户端。'
       },
       antigravity: {
-        description: '为 Antigravity 分组配置 API 访问。支持在 Claude Code / CC Switch 中直接使用 Gemini 4 全系列（Carbon / Neon / Hydrogen）与 Claude 5.5 模型。',
+        description: '为 Antigravity 分组配置 API 访问。可用 Gemini 4 全系列（Carbon / Neon / Hydrogen）与 Claude 5.5。使用 Gemini 模型时推荐「Antigravity CLI」标签页。',
         claudeCode: 'Claude Code',
         geminiCli: 'Gemini CLI',
         modelComment: '可选：gemini-4-carbon-high / gemini-4-neon-xhigh / gemini-4-hydrogen-high / gemini-3.1-flash-image',
         claudeNote:
-          '在 Claude Code 内可随时输入 /model gemini-4-neon-high（或 gemini-4-carbon-high / gemini-4-neon-xhigh / gemini-4-hydrogen-high）切换 Gemini 4 全系模型；或直接使用下方 Gemini 4 全系列 settings.json 预设永久生效。',
+          'Claude Code 在此分组上经常被上游限流（429）。使用 Gemini 4 时建议改用「Antigravity CLI」或「Gemini CLI」标签页。在 Claude Code 内可用 /model gemini-4-neon-high（或 gemini-4-carbon-high / gemini-4-hydrogen-high）切换，或使用下方 Gemini 4 settings.json 预设。',
         gemini4SettingsTitle: '~/.claude/settings.json（Gemini 4 全家桶预设 · 推荐）',
         gemini4SettingsHint: '将 Claude Code 主模型设为 Gemini 4 Neon High、Opus/Plan 设为 Carbon High、Haiku 快速子代理设为 Hydrogen Low；会话内仍可用 /model 切任意型号。',
         ccSwitchModelsTitle: 'Gemini 4 全系列模型 ID（可在 CC Switch「获取模型列表」或 Claude Code /model 中选用）',
@@ -219,13 +220,29 @@ export default {
           cliNoV1beta: '终端 Gemini CLI：使用下方第一段命令，地址末尾【不要】加 /v1beta（CLI 内部会自动拼接 /v1beta/models/...，多加会报 404）。',
           sdkWithV1beta: 'Google GenAI SDK / Cherry Studio（Gemini 模式）/ 原生生图 REST：使用下方第二个带 /v1beta 的专用地址（支持 Gemini 4 全系列与 gemini-3.1-flash-image）。'
         },
+        cli: {
+          description: '可以：你可以用 Google 官方的 Antigravity CLI（agy）代替 Claude Code。CLI 官方支持「自定义 Gemini 兼容端点 + API Key」，可直接连接本网关。仅支持 Gemini 模型。',
+          installLink: 'Antigravity CLI 官方安装文档',
+          settingsHint: '必填。只设置 GEMINI_API_KEY 不会生效，CLI 只有在 modelProvider 为 "gemini" 时才使用 Key。删除此项即恢复 Google 登录。',
+          envHint: 'Base URL 填 /antigravity 根地址，【不要】加 /v1beta（CLI 会自行拼接 /v1beta/models/...）。写入 shell 配置文件可永久生效。',
+          runTitle: '启动 CLI',
+          modelHint: '其他模型：gemini-4-neon-xhigh、gemini-4-carbon-high、gemini-4-hydrogen-high、gemini-4-hydrogen-low。CLI 内可用 /model 切换；运行 agy models 查看可用模型。',
+          note: '只有 Antigravity CLI 支持自定义端点；Antigravity 桌面端无法使用 API Key 或自定义地址，替代方案见「Antigravity 桌面端 / Cursor」标签页。',
+          steps: {
+            install: '按 Google 官方安装文档安装 Antigravity CLI（agy）。',
+            settings: '按下方创建配置文件，将 modelProvider 设为 "gemini"。',
+            env: '将 GOOGLE_GEMINI_BASE_URL 设为下方 /antigravity 地址（不带 /v1beta），GEMINI_API_KEY 设为本密钥。',
+            run: '使用 Gemini 4 模型启动 agy，例如 agy --model gemini-4-neon-high。',
+            geminiOnly: '通过自定义端点时 CLI 只使用 Gemini 协议，因此无法调用 Claude 5.5；需要 Claude 5.5 请使用「Claude Code」或 CC Switch 标签页。'
+          }
+        },
         ideWorkaround: {
-          description: '关于 Google Antigravity 原生客户端限制，以及在 Antigravity IDE / Cursor / Cherry Studio 中使用此密钥的方法。',
+          description: 'Antigravity 桌面端无法填写自定义 API Key。以下是在 Antigravity 的 VS Code 扩展、Cursor 或 Cherry Studio 中使用本密钥的方法。',
           openaiUrlTitle: '方案一：OpenAI 兼容 Base URL（Cursor / Cherry Studio / Cline 通用，带 /v1）',
           anthropicUrlTitle: '方案二：Anthropic 兼容 Base URL（Cline / Roo Code 选 Anthropic 模式，不带 /v1）',
           modelHint: '常用模型：gemini-4-neon-high、gemini-4-neon-xhigh、gemini-4-carbon-high、gemini-4-hydrogen-high、claude-sonnet-5-5-high、claude-opus-5-5-high',
           steps: {
-            unsupported: 'Google 官方 Antigravity 原生客户端（自带 Agent 面板、桌面端与 agy CLI）强制绑定 Google OAuth 登录，官方不支持填入第三方 API Key（BYOK）或自定义 Base URL。',
+            unsupported: 'Antigravity 桌面端（自带 Agent 面板）必须使用 Google 登录，没有自定义 Base URL 设置。只有 Antigravity CLI 支持自定义端点，见「Antigravity CLI」标签页。',
             workaround: '变通方法：Antigravity IDE 基于 VS Code，可在其左侧扩展市场安装 Cline、Roo Code 或 Continue 插件（或直接在 Cursor / Cherry Studio 中配置）来接入本密钥。',
             openaiMode: '方案一（推荐通用）：在插件或 Cursor / Cherry Studio 中选择“OpenAI Compatible”，Base URL 填下方带 /v1 的地址，即可同时调用 Gemini 4 与 Claude 5.5 全系模型。',
             anthropicMode: '方案二（原生思维链）：在 Cline / Roo Code 中选择“Anthropic”提供商，Base URL 填下方带 /antigravity 的地址（末尾不加 /v1）。'

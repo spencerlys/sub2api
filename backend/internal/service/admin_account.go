@@ -372,15 +372,33 @@ func normalizeAccountConcurrency(platform, accountType string, credentials map[s
 	if platform == PlatformGrok && accountType == AccountTypeOAuth {
 		return 1
 	}
+	if isAntigravityOAuthAccount(platform, accountType) {
+		return antigravityOAuthDefaultConcurrency
+	}
 	if isSubscriptionTierAccount(platform, accountType, credentials) {
 		return 8
 	}
 	return 30
 }
 
+// Antigravity OAuth 账号是单个 Google 个人账号，真实使用形态是一个 IDE 用户；
+// 与 Anthropic Max 20x 的 8 并发 / LF15 默认值隔离，新建时按「暖号」档位起步。
+const (
+	antigravityOAuthDefaultConcurrency = 1
+	antigravityOAuthDefaultLoadFactor  = 1
+)
+
+func isAntigravityOAuthAccount(platform, accountType string) bool {
+	return platform == PlatformAntigravity && accountType == AccountTypeOAuth
+}
+
 func defaultAccountLoadFactor(platform, accountType string, credentials map[string]any) *int {
 	if platform == PlatformGrok && accountType == AccountTypeOAuth {
 		return nil
+	}
+	if isAntigravityOAuthAccount(platform, accountType) {
+		v := antigravityOAuthDefaultLoadFactor
+		return &v
 	}
 	if isSubscriptionTierAccount(platform, accountType, credentials) {
 		v := 15
@@ -431,7 +449,8 @@ func applyOptimalAccountCreateDefaults(account *Account, fillDefaultLoadFactor b
 		account.Extra = make(map[string]any)
 	}
 	isBedrock := account.Platform == PlatformAnthropic && account.Type == AccountTypeBedrock
-	if !isBedrock {
+	// Antigravity 不使用 TLS 指纹（见 Account.IsTLSFingerprintEnabled），不写入默认开关。
+	if !isBedrock && account.Platform != PlatformAntigravity {
 		if _, exists := account.Extra["enable_tls_fingerprint"]; !exists {
 			account.Extra["enable_tls_fingerprint"] = true
 		}

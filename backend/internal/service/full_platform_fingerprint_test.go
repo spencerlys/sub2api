@@ -14,10 +14,10 @@ import (
 )
 
 type fingerprintCaptureUpstream struct {
-	doCalls      int
+	doCalls        int
 	doWithTLSCalls int
-	lastProfile  *tlsfingerprint.Profile
-	lastHeaders  http.Header
+	lastProfile    *tlsfingerprint.Profile
+	lastHeaders    http.Header
 }
 
 func (u *fingerprintCaptureUpstream) okResponse() *http.Response {
@@ -89,9 +89,15 @@ func TestAllConcretePlatformsSupportTLSAndHeaderOverridesExceptBedrock(t *testin
 	for _, platform := range concretePlatforms {
 		for _, accType := range accountTypes {
 			acc := newTestAccountWithTLS(platform, accType, true)
-			require.True(t, acc.IsTLSFingerprintEnabled(), "TLS should be enabled for %s/%s", platform, accType)
-			require.NotNil(t, tlsSvc.ResolveTLSProfile(acc), "ResolveTLSProfile should return profile for %s/%s", platform, accType)
 			require.True(t, acc.IsHeaderOverrideEligible(), "header override should be eligible for %s/%s", platform, accType)
+			if platform == PlatformAntigravity {
+				// Antigravity is isolated from the Node.js TLS fingerprint.
+				require.False(t, acc.IsTLSFingerprintEnabled(), "TLS must stay off for %s/%s", platform, accType)
+				require.Nil(t, tlsSvc.ResolveTLSProfile(acc), "ResolveTLSProfile must be nil for %s/%s", platform, accType)
+			} else {
+				require.True(t, acc.IsTLSFingerprintEnabled(), "TLS should be enabled for %s/%s", platform, accType)
+				require.NotNil(t, tlsSvc.ResolveTLSProfile(acc), "ResolveTLSProfile should return profile for %s/%s", platform, accType)
+			}
 
 			disabled := newTestAccountWithTLS(platform, accType, false)
 			require.False(t, disabled.IsTLSFingerprintEnabled(), "TLS should be disabled when extra flag is off for %s/%s", platform, accType)
@@ -123,6 +129,12 @@ func TestDoUpstreamWithAccountTLS_Dispatch(t *testing.T) {
 			require.NoError(t, err)
 			_ = resp.Body.Close()
 
+			if platform == PlatformAntigravity {
+				require.Equal(t, 0, up.doWithTLSCalls)
+				require.Equal(t, 1, up.doCalls)
+				require.Nil(t, up.lastProfile)
+				return
+			}
 			require.Equal(t, 1, up.doWithTLSCalls)
 			require.Equal(t, 0, up.doCalls)
 			require.NotNil(t, up.lastProfile)
@@ -257,14 +269,11 @@ func TestGatewayHelpersUseTLSFingerprintAndHeaderOverrides(t *testing.T) {
 				require.NoError(t, err)
 				_ = resp.Body.Close()
 
-				if tc.enabled {
-					require.Equal(t, 1, up.doWithTLSCalls)
-					require.Equal(t, 0, up.doCalls)
-					require.NotNil(t, up.lastProfile)
-				} else {
-					require.Equal(t, 0, up.doWithTLSCalls)
-					require.Equal(t, 1, up.doCalls)
-				}
+				// Antigravity never uses the Node.js TLS fingerprint, even when a
+				// stale enable_tls_fingerprint=true is still stored on the account.
+				require.False(t, acc.IsTLSFingerprintEnabled())
+				require.Equal(t, 0, up.doWithTLSCalls)
+				require.Equal(t, 1, up.doCalls)
 				require.Equal(t, "ag-ok", headerValueCI(up.lastHeaders, "X-Static-AG"))
 				require.Empty(t, headerValueCI(up.lastHeaders, "X-Blocked-Var"))
 			})

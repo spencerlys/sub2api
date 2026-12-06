@@ -1,14 +1,14 @@
 export default {
   accountTiers: {
     title: '套餐档位调优',
-    description: '管理员专属：按全平台套餐档位（新号预热 / Pro / Max 5x / Max 20x / Ultra 5x / Ultra 20x / 二层商用溢出）一键配置或微调账号调度与防风控参数',
+    description: '管理员专属：一键配置或微调账号调度与防风控参数。每个服务商（Anthropic、Antigravity、OpenAI、Gemini、Grok、其他 API）都有独立的档位与保存值',
     adminOnlyBadge: '仅管理员可操作',
     presetSectionTitle: '1. 选择或微调档位模板',
-    presetSectionHint: '点击任一档位卡片即可载入推荐参数；你也可以在下方微调数值并保存为本机管理员常用模板，或随时恢复官方推荐值。',
+    presetSectionHint: '先选择服务商，再点击档位卡片载入参数。微调与恢复默认只影响当前服务商；保存后仅存于本浏览器。',
     saveCustomTemplate: '保存当前档位模板',
     resetDefaults: '恢复推荐默认值',
     templateSaved: '已保存档位模板参数',
-    templateReset: '已恢复全部档位推荐默认值',
+    templateReset: '已恢复 {provider} 的档位推荐默认值',
     applyToSelected: '应用「{preset}」到已选账号 ({count})',
     applying: '正在应用...',
     appliedSuccess: '已成功将「{preset}」应用至 {count} 个账号',
@@ -17,6 +17,7 @@ export default {
     loadFailed: '加载账号列表失败',
     searchPlaceholder: '搜索账号名称、ID 或备注...',
     allPlatforms: '全部平台',
+    allPlatformsInProvider: '该服务商下全部平台',
     allStatuses: '全部状态',
     statusActive: '仅正常 (Active)',
     statusSchedulable: '仅可调度',
@@ -31,7 +32,9 @@ export default {
       loadFactor: '负载因子 (Load Factor)',
       loadFactorHint: '负载率分母，用于吸收突发粘性流量',
       tlsFingerprint: 'TLS 指纹模拟',
-      tlsFingerprintHint: '除 AWS Bedrock SigV4 外全平台开启',
+      tlsFingerprintHint: '模拟 Claude Code（Node.js）的 TLS 握手；AWS Bedrock 与 Antigravity 不使用',
+      tlsLockedOff: '始终关闭',
+      tlsLockedOffHint: 'Antigravity 客户端不是 Node.js，套用 Claude Code 指纹会与其 User-Agent 不符；后端对 Antigravity 忽略此开关。',
       anthropicSection: 'Anthropic OAuth / SetupToken 专属风控与配额参数（其他平台自动忽略）',
       maxSessions: '最大活跃会话数',
       idleTimeout: '会话空闲释放 (分钟)',
@@ -65,12 +68,22 @@ export default {
       ultra5: {
         name: 'Ultra 5x',
         tag: '中额 Ultra',
-        summary: '适用中等配额 OpenAI / Gemini / Antigravity 订阅池均衡分摊'
+        summary: '适用中等配额 OpenAI / Gemini OAuth 订阅池均衡分摊'
       },
       ultra20: {
         name: 'Ultra 20x',
         tag: '旗舰 Ultra 默认',
-        summary: '适用 OpenAI Pro/Ultra 20x、Google AI Ultra、Antigravity Ultra 满血主力标准'
+        summary: '适用 OpenAI Pro/Ultra 20x、Gemini（Google AI Ultra）OAuth 满血主力标准'
+      },
+      ag_pro: {
+        name: 'Google AI Pro',
+        tag: 'Antigravity · 轻量',
+        summary: '单并发、优先级 2，适合 Google AI Pro 的 Antigravity 账号或作为溢出号'
+      },
+      ag_ultra: {
+        name: 'Google AI Ultra',
+        tag: 'Antigravity · 上限',
+        summary: '最多 2 并发。Antigravity 账号是单个 Google 个人登录，用量应接近一个人在 IDE 中使用'
       },
       grok_oauth: {
         name: 'Grok OAuth',
@@ -87,6 +100,22 @@ export default {
         tag: 'Custom',
         summary: '当前参数未完全匹配预设档位'
       }
+    },
+    providers: {
+      anthropic: 'Anthropic',
+      antigravity: 'Antigravity',
+      openai: 'OpenAI',
+      gemini: 'Gemini',
+      grok: 'Grok',
+      other: '其他 API'
+    },
+    providerHints: {
+      anthropic: 'Claude Pro / Max 订阅、Setup Token、API Key 与 Bedrock。会话数、RPM、5h 费用控制仅对 OAuth / Setup Token 生效。',
+      antigravity: '与 Anthropic 隔离：低并发、不使用 TLS 指纹。新 Antigravity 账号从「新号预热」起步，稳定数天后再上调。',
+      openai: 'ChatGPT Plus / Pro OAuth 与 OpenAI API Key。',
+      gemini: 'Gemini CLI OAuth（Google AI Pro / Ultra）、AI Studio 与 Vertex Key。',
+      grok: 'SuperGrok / Ultra SSO 与 xAI API Key。',
+      other: 'Kimi、智谱、DeepSeek、OpenCode 等 API Key 服务商。'
     },
     columns: {
       account: '账号',

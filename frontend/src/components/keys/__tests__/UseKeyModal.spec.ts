@@ -1333,10 +1333,24 @@ describe('UseKeyModal Claude clients guide', () => {
     expect(wrapper.text()).toContain('keys.useKeyModal.mobile.steps.unsupported')
   })
 
-  it('provides CC Switch, Claude Code install, Claude Desktop, Gemini CLI (/v1beta split), Antigravity IDE workaround, and Chatbox guides for antigravity keys', async () => {
+  it('provides Antigravity CLI, CC Switch, Claude Code install, Claude Desktop, Gemini CLI (/v1beta split), Antigravity IDE workaround, and Chatbox guides for antigravity keys', async () => {
     const wrapper = mountAnthropic({ platform: 'antigravity' })
 
-    // Default Claude Code tab includes install block + normalized /antigravity base URL + Gemini 4 preset settings.json
+    // Default tab is the official Antigravity CLI (agy) with a custom Gemini endpoint
+    expect(wrapper.text()).toContain('keys.useKeyModal.antigravity.cli.steps.settings')
+    expect(wrapper.text()).toContain('keys.useKeyModal.antigravity.cli.steps.geminiOnly')
+    expect(allCode(wrapper)).toContain('"modelProvider": "gemini"')
+    expect(allCode(wrapper)).toContain('export GOOGLE_GEMINI_BASE_URL="https://gateway.example.test/antigravity"')
+    expect(allCode(wrapper)).toContain('export GEMINI_API_KEY="sk-guide-test"')
+    expect(allCode(wrapper)).toContain('agy --model gemini-4-neon-high')
+    expect(allCode(wrapper)).not.toContain('https://gateway.example.test/antigravity/v1beta')
+    const cliInstallLink = wrapper.find('a[href="https://antigravity.google/docs/install?tab=cli"]')
+    expect(cliInstallLink.exists()).toBe(true)
+
+    await findButton(wrapper, 'keys.useKeyModal.cliTabs.claudeCode')!.trigger('click')
+    await nextTick()
+
+    // Claude Code tab includes install block + normalized /antigravity base URL + Gemini 4 preset settings.json
     expect(allCode(wrapper)).toContain('curl -fsSL https://claude.ai/install.sh | bash')
     expect(allCode(wrapper)).toContain('https://gateway.example.test/antigravity')
     expect(allCode(wrapper)).toContain('"ANTHROPIC_MODEL": "gemini-4-neon-high"')

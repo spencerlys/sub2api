@@ -396,6 +396,9 @@ const CHATBOX_IOS_URL = 'https://apps.apple.com/app/chatbox-ai/id6471368056'
 const CHATBOX_ANDROID_URL = 'https://play.google.com/store/apps/details?id=xyz.chatboxapp.chatbox'
 const CHATBOX_SITE_URL = 'https://chatboxai.app'
 const CHATBOX_EXAMPLE_MODEL = 'claude-sonnet-5-5'
+// Official Antigravity CLI docs: custom Gemini-compatible endpoints are supported in the CLI only.
+const ANTIGRAVITY_CLI_INSTALL_URL = 'https://antigravity.google/docs/install?tab=cli'
+const ANTIGRAVITY_CLI_DEFAULT_MODEL = 'gemini-4-neon-high'
 
 const props = defineProps<Props>()
 const emit = defineEmits<Emits>()
@@ -454,7 +457,7 @@ const defaultClientTab = computed(() => {
     case 'gemini':
       return 'gemini'
     case 'antigravity':
-      return 'claude'
+      return 'antigravity-cli'
     case 'typesafe':
       return 'systemone'
     default:
@@ -607,6 +610,7 @@ const clientTabs = computed((): TabConfig[] => {
       ]
     case 'antigravity':
       return [
+        { id: 'antigravity-cli', label: t('keys.useKeyModal.cliTabs.antigravityCli'), icon: SparkleIcon },
         { id: 'claude', label: t('keys.useKeyModal.cliTabs.claudeCode'), icon: TerminalIcon },
         { id: 'claude-desktop', label: t('keys.useKeyModal.cliTabs.claudeDesktop'), icon: DesktopIcon },
         { id: 'gemini', label: t('keys.useKeyModal.cliTabs.geminiCli'), icon: SparkleIcon },
@@ -706,6 +710,9 @@ const platformDescription = computed(() => {
       if (activeClientTab.value === 'antigravity-ide') {
         return t('keys.useKeyModal.antigravity.ideWorkaround.description')
       }
+      if (activeClientTab.value === 'antigravity-cli') {
+        return t('keys.useKeyModal.antigravity.cli.description')
+      }
       if (isClaudeAppTab.value) {
         return activeClientTab.value === 'mobile'
           ? t('keys.useKeyModal.mobile.description')
@@ -765,6 +772,9 @@ const platformNote = computed(() => {
     case 'gemini':
       return t('keys.useKeyModal.gemini.note')
     case 'antigravity':
+      if (activeClientTab.value === 'antigravity-cli') {
+        return t('keys.useKeyModal.antigravity.cli.note')
+      }
       return activeClientTab.value === 'claude'
         ? t('keys.useKeyModal.antigravity.claudeNote')
         : t('keys.useKeyModal.antigravity.geminiNote')
@@ -819,6 +829,8 @@ const currentGuide = computed((): GuideStep[] => {
       return props.platform === 'antigravity' ? antigravityGeminiGuide() : []
     case 'antigravity-ide':
       return antigravityIdeGuide()
+    case 'antigravity-cli':
+      return antigravityCliGuide()
     case 'mobile':
       return mobileGuide()
     default:
@@ -830,6 +842,19 @@ function antigravityGeminiGuide(): GuideStep[] {
   return [
     { text: t('keys.useKeyModal.antigravity.geminiSteps.cliNoV1beta') },
     { text: t('keys.useKeyModal.antigravity.geminiSteps.sdkWithV1beta') }
+  ]
+}
+
+function antigravityCliGuide(): GuideStep[] {
+  return [
+    {
+      text: t('keys.useKeyModal.antigravity.cli.steps.install'),
+      links: [{ href: ANTIGRAVITY_CLI_INSTALL_URL, label: t('keys.useKeyModal.antigravity.cli.installLink') }]
+    },
+    { text: t('keys.useKeyModal.antigravity.cli.steps.settings') },
+    { text: t('keys.useKeyModal.antigravity.cli.steps.env') },
+    { text: t('keys.useKeyModal.antigravity.cli.steps.run') },
+    { text: t('keys.useKeyModal.antigravity.cli.steps.geminiOnly') }
   ]
 }
 
@@ -1053,6 +1078,9 @@ const currentFiles = computed((): FileConfig[] => {
       return [generateGeminiCliContent(baseUrl, apiKey)]
     case 'antigravity': {
       const antigravityRoot = `${baseRoot}/antigravity`
+      if (activeClientTab.value === 'antigravity-cli') {
+        return generateAntigravityCliFiles(antigravityRoot, apiKey)
+      }
       if (activeClientTab.value === 'antigravity-ide') {
         return generateAntigravityIdeWorkaroundFiles(apiBase, antigravityRoot, apiKey)
       }
@@ -1370,6 +1398,50 @@ function generateGrokClaudeFiles(baseUrl: string, apiKey: string): FileConfig[] 
         env: environment
       }, null, 2),
       hint: t('keys.useKeyModal.claudeSettingsHint')
+    }
+  ]
+}
+
+// Antigravity CLI (agy) with a custom Gemini-compatible endpoint. The CLI appends
+// /v1beta/models/... itself, so the base URL is the /antigravity root (same rule as Gemini CLI).
+function generateAntigravityCliFiles(antigravityRoot: string, apiKey: string): FileConfig[] {
+  const isUnix = activeTab.value === 'unix'
+  const settingsPath = isUnix
+    ? '~/.gemini/antigravity-cli/settings.json'
+    : '%USERPROFILE%\\.gemini\\antigravity-cli\\settings.json'
+  let envPath: string
+  let envContent: string
+  switch (activeTab.value) {
+    case 'cmd':
+      envPath = 'Command Prompt'
+      envContent = `set GOOGLE_GEMINI_BASE_URL=${antigravityRoot}
+set GEMINI_API_KEY=${apiKey}`
+      break
+    case 'powershell':
+      envPath = 'PowerShell'
+      envContent = `$env:GOOGLE_GEMINI_BASE_URL="${antigravityRoot}"
+$env:GEMINI_API_KEY="${apiKey}"`
+      break
+    default:
+      envPath = 'Terminal'
+      envContent = `export GOOGLE_GEMINI_BASE_URL="${antigravityRoot}"
+export GEMINI_API_KEY="${apiKey}"`
+  }
+  return [
+    {
+      path: settingsPath,
+      content: JSON.stringify({ modelProvider: 'gemini' }, null, 2),
+      hint: t('keys.useKeyModal.antigravity.cli.settingsHint')
+    },
+    {
+      path: envPath,
+      content: envContent,
+      hint: t('keys.useKeyModal.antigravity.cli.envHint')
+    },
+    {
+      path: t('keys.useKeyModal.antigravity.cli.runTitle'),
+      content: `agy --model ${ANTIGRAVITY_CLI_DEFAULT_MODEL}`,
+      hint: t('keys.useKeyModal.antigravity.cli.modelHint')
     }
   ]
 }

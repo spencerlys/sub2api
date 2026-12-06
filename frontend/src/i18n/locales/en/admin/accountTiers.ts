@@ -1,14 +1,14 @@
 export default {
   accountTiers: {
     title: 'Account Tier Presets',
-    description: 'Admin-only workbench to apply or fine-tune scheduling & anti-ban presets (48h Warmup / Pro / Max 5x / Max 20x / Ultra 5x / Ultra 20x / Tier-2 API Overflow) across all platforms',
+    description: 'Admin-only workbench to apply or fine-tune scheduling & anti-ban presets. Each provider (Anthropic, Antigravity, OpenAI, Gemini, Grok, other APIs) has its own presets and saved values',
     adminOnlyBadge: 'Admin Only',
     presetSectionTitle: '1. Select or Fine-Tune Tier Template',
-    presetSectionHint: 'Click any preset card to load its parameters. You can also fine-tune values below and save them locally, or reset to recommended defaults anytime.',
+    presetSectionHint: 'Pick a provider, then click a preset card to load its parameters. Edits and resets only affect the selected provider; save to keep them in this browser.',
     saveCustomTemplate: 'Save Preset Template',
     resetDefaults: 'Reset Recommended Defaults',
     templateSaved: 'Preset template saved',
-    templateReset: 'All presets restored to recommended defaults',
+    templateReset: '{provider} presets restored to recommended defaults',
     applyToSelected: 'Apply "{preset}" to Selected ({count})',
     applying: 'Applying...',
     appliedSuccess: 'Applied "{preset}" to {count} account(s)',
@@ -17,6 +17,7 @@ export default {
     loadFailed: 'Failed to load accounts',
     searchPlaceholder: 'Search account name, ID, or notes...',
     allPlatforms: 'All Platforms',
+    allPlatformsInProvider: 'All platforms in this provider',
     allStatuses: 'All Statuses',
     statusActive: 'Active Only',
     statusSchedulable: 'Schedulable Only',
@@ -31,7 +32,9 @@ export default {
       loadFactor: 'Load Factor',
       loadFactorHint: 'Denominator for load-rate smoothing during sticky bursts',
       tlsFingerprint: 'TLS Fingerprint Simulation',
-      tlsFingerprintHint: 'Enabled across all platforms except AWS Bedrock SigV4',
+      tlsFingerprintHint: 'Simulates the Claude Code (Node.js) TLS handshake. Not used for AWS Bedrock or Antigravity',
+      tlsLockedOff: 'Always off',
+      tlsLockedOffHint: 'The Antigravity client is not Node.js, so the Claude Code fingerprint would not match its User-Agent. The backend ignores this flag for Antigravity.',
       anthropicSection: 'Anthropic OAuth / SetupToken Quota & Anti-Ban Controls (ignored on other platforms)',
       maxSessions: 'Max Active Sessions',
       idleTimeout: 'Session Idle Timeout (min)',
@@ -65,12 +68,22 @@ export default {
       ultra5: {
         name: 'Ultra 5x',
         tag: 'Mid Ultra',
-        summary: 'Balanced multi-session profile for mid-quota OpenAI / Gemini / Antigravity OAuth pools'
+        summary: 'Balanced multi-session profile for mid-quota OpenAI / Gemini OAuth pools'
       },
       ultra20: {
         name: 'Ultra 20x',
         tag: 'Flagship Default',
-        summary: 'Full steady-state standard for OpenAI Pro/Ultra 20x, Google AI Ultra, and Antigravity Ultra'
+        summary: 'Full steady-state standard for OpenAI Pro/Ultra 20x and Gemini (Google AI Ultra) OAuth'
+      },
+      ag_pro: {
+        name: 'Google AI Pro',
+        tag: 'Antigravity · Light',
+        summary: 'One request at a time, priority 2. For Antigravity accounts on Google AI Pro or used as overflow'
+      },
+      ag_ultra: {
+        name: 'Google AI Ultra',
+        tag: 'Antigravity · Max',
+        summary: 'At most 2 parallel requests. An Antigravity account is one personal Google login, so stay close to one-person IDE usage'
       },
       grok_oauth: {
         name: 'Grok OAuth',
@@ -87,6 +100,22 @@ export default {
         tag: 'Custom',
         summary: 'Account uses custom scheduling parameters'
       }
+    },
+    providers: {
+      anthropic: 'Anthropic',
+      antigravity: 'Antigravity',
+      openai: 'OpenAI',
+      gemini: 'Gemini',
+      grok: 'Grok',
+      other: 'Other APIs'
+    },
+    providerHints: {
+      anthropic: 'Claude Pro / Max subscriptions, setup tokens, API keys and Bedrock. Session, RPM and 5h spend controls apply to OAuth / setup-token accounts.',
+      antigravity: 'Separate from Anthropic: low concurrency, no TLS fingerprint. New Antigravity accounts start on Warmup; raise them only after a few clean days.',
+      openai: 'ChatGPT Plus / Pro OAuth and OpenAI API keys.',
+      gemini: 'Gemini CLI OAuth (Google AI Pro / Ultra), AI Studio and Vertex keys.',
+      grok: 'SuperGrok / Ultra SSO and xAI API keys.',
+      other: 'Kimi, Zhipu, DeepSeek, OpenCode and other API-key providers.'
     },
     columns: {
       account: 'Account',

@@ -104,11 +104,15 @@ func TestCreateAccountAppliesOptimalDefaultsAcrossPlatforms(t *testing.T) {
 			SkipDefaultGroupBind: true,
 		})
 		require.NoError(t, err)
-		require.Equal(t, 8, agAcc.Concurrency)
+		// Antigravity is isolated from the Anthropic Max 20x defaults: warm-up
+		// concurrency and no TLS fingerprint (its real client is not Node.js).
+		require.Equal(t, 1, agAcc.Concurrency)
 		require.NotNil(t, agAcc.LoadFactor)
-		require.Equal(t, 15, *agAcc.LoadFactor)
+		require.Equal(t, 1, *agAcc.LoadFactor)
 		require.Equal(t, 1, agAcc.Priority)
-		require.Equal(t, true, agAcc.Extra["enable_tls_fingerprint"])
+		_, hasTLS := agAcc.Extra["enable_tls_fingerprint"]
+		require.False(t, hasTLS)
+		require.False(t, agAcc.IsTLSFingerprintEnabled())
 		require.Equal(t, true, agAcc.Credentials["intercept_warmup_requests"])
 
 		kimiCodingAcc, err := svc.CreateAccount(context.Background(), &CreateAccountInput{

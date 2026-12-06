@@ -3255,9 +3255,9 @@
         </div>
       </div>
 
-      <!-- TLS Fingerprint (all concrete non-Bedrock platforms) -->
+      <!-- TLS Fingerprint (all concrete non-Bedrock platforms except Antigravity) -->
       <div
-        v-if="account && account.type !== 'bedrock'"
+        v-if="account && account.type !== 'bedrock' && account.platform !== 'antigravity'"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="rounded-lg border border-gray-200 p-4 dark:border-dark-600" data-tour="account-form-tls-fingerprint">

@@ -891,12 +891,29 @@ Sub2API supports [Antigravity](https://antigravity.so/) accounts. After authoriz
 | `/antigravity/v1/messages` | Claude models |
 | `/antigravity/v1beta/` | Gemini models |
 
+### Antigravity CLI (`agy`), recommended for Gemini models
+
+Google's Antigravity CLI officially supports a custom Gemini-compatible endpoint with an API key, so users can use it instead of Claude Code. The Antigravity desktop app cannot; only the CLI can.
+
+```bash
+# ~/.gemini/antigravity-cli/settings.json  ->  { "modelProvider": "gemini" }
+export GOOGLE_GEMINI_BASE_URL="http://localhost:8080/antigravity"   # no /v1beta
+export GEMINI_API_KEY="sk-xxx"
+agy --model gemini-4-neon-high
+```
+
+Through a custom endpoint the CLI uses the Gemini protocol only, so Claude 5.5 models are not reachable from it.
+
 ### Claude Code Configuration
 
 ```bash
 export ANTHROPIC_BASE_URL="http://localhost:8080/antigravity"
 export ANTHROPIC_AUTH_TOKEN="sk-xxx"
 ```
+
+### Account Settings
+
+Antigravity accounts are configured separately from Anthropic accounts: new Antigravity OAuth accounts start at concurrency 1 / load factor 1, and the TLS fingerprint (which simulates the Claude Code Node.js client) is never applied to them. Use the Antigravity tab under **Admin → Account Tiers** to raise an account gradually.
 
 ### Hybrid Scheduling Mode
 

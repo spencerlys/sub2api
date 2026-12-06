@@ -94,11 +94,22 @@ type AntigravityAccountSwitchError struct {
 	OriginalAccountID int64
 	RateLimitedModel  string
 	IsStickySession   bool // 是否为粘性会话切换（决定是否缓存计费）
+	upstream429       *UpstreamFailoverError
 }
 
 func (e *AntigravityAccountSwitchError) Error() string {
 	return fmt.Sprintf("account %d model %s rate limited, need switch",
 		e.OriginalAccountID, e.RateLimitedModel)
+}
+
+func (e *AntigravityAccountSwitchError) failoverError() *UpstreamFailoverError {
+	if e.upstream429 != nil {
+		return e.upstream429
+	}
+	return &UpstreamFailoverError{
+		StatusCode:        http.StatusServiceUnavailable,
+		ForceCacheBilling: e.IsStickySession,
+	}
 }
 
 // IsAntigravityAccountSwitchError 检查错误是否为账号切换信号
@@ -118,20 +129,18 @@ func antigravityRetrySwitchToFailover(c *gin.Context, account *Account, retryErr
 	if !ok {
 		return nil
 	}
+	failover := switchErr.failoverError()
 	appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 		ProxyID:            opsUpstreamProxyID(account),
 		ProxyName:          opsUpstreamProxyName(account),
 		Platform:           account.Platform,
 		AccountID:          account.ID,
 		AccountName:        account.Name,
-		UpstreamStatusCode: http.StatusServiceUnavailable,
+		UpstreamStatusCode: failover.StatusCode,
 		Kind:               "failover",
 		Message:            sanitizeUpstreamErrorMessage(retryErr.Error()),
 	})
-	return &UpstreamFailoverError{
-		StatusCode:        http.StatusServiceUnavailable,
-		ForceCacheBilling: switchErr.IsStickySession,
-	}
+	return failover
 }
 
 // PromptTooLongError 表示上游明确返回 prompt too long
@@ -147,15 +156,15 @@ func (e *PromptTooLongError) Error() string {
 
 // AntigravityGatewayService 处理 Antigravity 平台的 API 转发
 type AntigravityGatewayService struct {
-	accountRepo       AccountRepository
-	tokenProvider     *AntigravityTokenProvider
-	rateLimitService  *RateLimitService
+	accountRepo         AccountRepository
+	tokenProvider       *AntigravityTokenProvider
+	rateLimitService    *RateLimitService
 	httpUpstream        HTTPUpstream
 	tlsFPProfileService *TLSFingerprintProfileService
 	settingService      *SettingService
-	cache             GatewayCache // 用于模型级限流时清除粘性会话绑定
-	schedulerSnapshot *SchedulerSnapshotService
-	internal500Cache  Internal500CounterCache // INTERNAL 500 渐进惩罚计数器
+	cache               GatewayCache // 用于模型级限流时清除粘性会话绑定
+	schedulerSnapshot   *SchedulerSnapshotService
+	internal500Cache    Internal500CounterCache // INTERNAL 500 渐进惩罚计数器
 }
 
 func (s *AntigravityGatewayService) upstreamErrorBodyReadLimit() int64 {
@@ -296,6 +305,9 @@ func (s *AntigravityGatewayService) handleAntigravityModelRateLimitBeforePolicy(
 		rateLimitDuration = antigravityDefaultRateLimitDuration
 	}
 	resetAt := time.Now().Add(rateLimitDuration)
+	if retryAt := antigravity429RetryAt(statusCode, headers, respBody); retryAt.After(resetAt) {
+		resetAt = retryAt
+	}
 	if !s.setAntigravityModelRateLimits(p.ctx, p.accountRepo, p.account, modelName, p.prefix, statusCode, resetAt, false) {
 		return false
 	}
@@ -601,9 +613,6 @@ func (s *AntigravityGatewayService) buildClaudeTestRequest(projectID, mappedMode
 
 func (s *AntigravityGatewayService) getClaudeTransformOptions(ctx context.Context) antigravity.TransformOptions {
 	opts := antigravity.DefaultTransformOptions()
-	// Antigravity rejects Claude Code's prompt inside systemInstruction (bare 429);
-	// forward the client system prompt in the first user turn instead.
-	opts.ClientSystemInContents = true
 	if group, ok := ctx.Value(ctxkey.Group).(*Group); ok && group != nil {
 		opts.EnableMCPXML = group.MCPXMLInject
 	}

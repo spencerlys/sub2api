@@ -40,10 +40,37 @@
           </div>
         </div>
 
-        <!-- 8 Preset Cards -->
+        <!-- Provider tabs: every provider has its own preset set and saved values -->
+        <div class="flex flex-wrap items-center gap-2" role="tablist" data-testid="provider-tabs">
+          <button
+            v-for="provider in TIER_PROVIDERS"
+            :key="provider"
+            type="button"
+            role="tab"
+            :aria-selected="activeProvider === provider"
+            :data-testid="`provider-tab-${provider}`"
+            class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors"
+            :class="
+              activeProvider === provider
+                ? 'border-primary-500 bg-primary-50 text-primary-700 dark:border-primary-400 dark:bg-primary-900/30 dark:text-primary-300'
+                : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300'
+            "
+            @click="selectProvider(provider)"
+          >
+            {{ t(`admin.accountTiers.providers.${provider}`) }}
+            <span class="rounded bg-gray-100 px-1.5 text-[11px] text-gray-500 dark:bg-dark-700 dark:text-gray-400">
+              {{ providerAccountCounts[provider] }}
+            </span>
+          </button>
+        </div>
+        <p class="text-xs text-gray-500 dark:text-gray-400" data-testid="provider-hint">
+          {{ t(`admin.accountTiers.providerHints.${activeProvider}`) }}
+        </p>
+
+        <!-- Preset cards for the active provider -->
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <button
-            v-for="preset in DEFAULT_ACCOUNT_TIER_PRESETS"
+            v-for="preset in activeDefinitions"
             :key="preset.id"
             type="button"
             :data-testid="`preset-card-${preset.id}`"
@@ -74,22 +101,22 @@
 
             <div class="mt-3 flex flex-wrap items-center gap-1.5 pt-2 border-t border-gray-100 dark:border-dark-700 text-[11px] font-mono text-gray-600 dark:text-gray-300">
               <span class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-dark-700">
-                P{{ presetValues[preset.id].priority }}
+                P{{ activeValues[preset.id]!.priority }}
               </span>
               <span class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-dark-700">
-                C:{{ presetValues[preset.id].concurrency }} / LF:{{ presetValues[preset.id].load_factor }}
+                C:{{ activeValues[preset.id]!.concurrency }} / LF:{{ activeValues[preset.id]!.load_factor }}
               </span>
               <span
-                v-if="presetValues[preset.id].base_rpm > 0"
+                v-if="activeValues[preset.id]!.base_rpm > 0"
                 class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-dark-700"
               >
-                {{ presetValues[preset.id].base_rpm }}RPM
+                {{ activeValues[preset.id]!.base_rpm }}RPM
               </span>
               <span
-                v-if="presetValues[preset.id].window_cost_limit > 0"
+                v-if="activeValues[preset.id]!.window_cost_limit > 0"
                 class="rounded bg-amber-50 px-1.5 py-0.5 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300"
               >
-                ${{ presetValues[preset.id].window_cost_limit }}/5h
+                ${{ activeValues[preset.id]!.window_cost_limit }}/5h
               </span>
             </div>
           </button>
@@ -137,7 +164,15 @@
               <p class="input-hint">{{ t('admin.accountTiers.fields.loadFactorHint') }}</p>
             </div>
 
-            <div class="flex flex-col justify-center">
+            <div v-if="activeProvider === 'antigravity'" class="flex flex-col justify-center" data-testid="editor-tls-locked">
+              <span class="text-sm font-medium text-gray-800 dark:text-gray-200">
+                {{ t('admin.accountTiers.fields.tlsFingerprint') }}: {{ t('admin.accountTiers.fields.tlsLockedOff') }}
+              </span>
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.accountTiers.fields.tlsLockedOffHint') }}
+              </p>
+            </div>
+            <div v-else class="flex flex-col justify-center">
               <label class="inline-flex items-center gap-2 cursor-pointer">
                 <input
                   v-model="activePreset.enable_tls_fingerprint"
@@ -155,7 +190,7 @@
             </div>
           </div>
 
-          <div class="border-t border-gray-200 pt-3 dark:border-dark-600">
+          <div v-if="activeProvider === 'anthropic'" class="border-t border-gray-200 pt-3 dark:border-dark-600">
             <p class="mb-3 text-xs font-medium text-gray-600 dark:text-gray-300">
               {{ t('admin.accountTiers.fields.anthropicSection') }}
             </p>
@@ -241,7 +276,7 @@
               class="input w-auto min-w-[140px] py-1.5 text-sm"
               data-testid="filter-platform"
             >
-              <option value="">{{ t('admin.accountTiers.allPlatforms') }}</option>
+              <option value="">{{ t('admin.accountTiers.allPlatformsInProvider') }}</option>
               <option v-for="plat in availablePlatforms" :key="plat" :value="plat">
                 {{ plat }}
               </option>
@@ -386,7 +421,7 @@
                     :class="detectedTierClass(row)"
                     :data-testid="`detected-tier-${row.id}`"
                   >
-                    {{ t(`admin.accountTiers.presets.${detectAccountTierId(row, presetValues)}.name`) }}
+                    {{ t(`admin.accountTiers.presets.${detectAccountTierId(row, presetMap)}.name`) }}
                   </span>
                 </td>
 
@@ -430,7 +465,7 @@
                 <td class="py-3 px-3">
                   <div class="flex flex-wrap gap-1 text-[11px]">
                     <span
-                      v-if="row.enable_tls_fingerprint || row.extra?.enable_tls_fingerprint"
+                      v-if="row.platform !== 'antigravity' && (row.enable_tls_fingerprint || row.extra?.enable_tls_fingerprint)"
                       class="rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
                     >
                       {{ t('admin.accountTiers.badges.tlsOn') }}
@@ -455,7 +490,7 @@
                       :data-testid="`quick-apply-${row.id}-${pid}`"
                       class="rounded-md border px-2 py-1 text-xs font-medium transition-colors"
                       :class="
-                        detectAccountTierId(row, presetValues) === pid
+                        detectAccountTierId(row, presetMap) === pid
                           ? 'border-primary-500 bg-primary-50 text-primary-700 dark:border-primary-400 dark:bg-primary-900/30 dark:text-primary-300'
                           : 'border-gray-200 bg-white text-gray-700 hover:border-primary-400 hover:text-primary-600 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200'
                       "
@@ -494,16 +529,25 @@ import PlatformTypeBadge from '@/components/common/PlatformTypeBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
 import {
   ACCOUNT_TIER_STORAGE_KEY,
-  DEFAULT_ACCOUNT_TIER_PRESETS,
+  DEFAULT_ACTIVE_PRESET,
+  TIER_PROVIDERS,
   buildBulkUpdatePayloadForKind,
   classifyAccountKind,
-  createDefaultPresetMap,
+  createDefaultProviderValues,
   detectAccountTierId,
+  findPresetDefinition,
   isAnthropicSubscriptionAccount,
+  loadProviderPresetMap,
+  presetDefinitionsFor,
+  providerForAccount,
   quickPresetsForAccount,
+  shortPresetLabel,
+  type AccountPayloadKind,
   type AccountTierPresetDefinition,
   type AccountTierPresetId,
-  type AccountTierPresetValues
+  type AccountTierPresetValues,
+  type ProviderPresetMap,
+  type TierProvider
 } from '@/constants/accountTierPresets'
 
 const { t } = useI18n()
@@ -513,9 +557,13 @@ const authStore = useAuthStore()
 
 const isAdmin = computed(() => authStore.isAdmin && !authStore.isOwner)
 
-const activePresetId = ref<AccountTierPresetId>('max20')
-const presetValues = reactive<Record<AccountTierPresetId, AccountTierPresetValues>>(loadInitialPresets())
-const activePreset = computed(() => presetValues[activePresetId.value])
+const activeProvider = ref<TierProvider>('anthropic')
+const activePresetByProvider = reactive<Record<TierProvider, AccountTierPresetId>>({ ...DEFAULT_ACTIVE_PRESET })
+const presetMap = reactive<ProviderPresetMap>(loadProviderPresetMap(safeStorage()))
+const activeDefinitions = computed(() => presetDefinitionsFor(activeProvider.value))
+const activeValues = computed(() => presetMap[activeProvider.value])
+const activePresetId = computed(() => activePresetByProvider[activeProvider.value])
+const activePreset = computed(() => presetMap[activeProvider.value][activePresetId.value] as AccountTierPresetValues)
 
 const accounts = ref<AccountListItem[]>([])
 const loading = ref(false)
@@ -525,50 +573,53 @@ const statusFilter = ref<'all' | 'schedulable' | 'active' | 'error'>('all')
 const searchQuery = ref('')
 const selectedIds = ref<number[]>([])
 
-function loadInitialPresets(): Record<AccountTierPresetId, AccountTierPresetValues> {
-  const defaults = createDefaultPresetMap()
+function safeStorage(): Storage | undefined {
   try {
-    const raw = globalThis.localStorage?.getItem(ACCOUNT_TIER_STORAGE_KEY)
-    if (!raw) return defaults
-    const parsed = JSON.parse(raw) as Partial<Record<AccountTierPresetId, Partial<AccountTierPresetValues>>>
-    for (const def of DEFAULT_ACCOUNT_TIER_PRESETS) {
-      if (parsed?.[def.id]) {
-        defaults[def.id] = {
-          ...defaults[def.id],
-          ...parsed[def.id]
-        }
-      }
-    }
+    return globalThis.localStorage ?? undefined
   } catch {
-    // Ignore storage read errors
+    return undefined
   }
-  return defaults
 }
 
 function savePresetsToStorage(): void {
   try {
-    globalThis.localStorage?.setItem(ACCOUNT_TIER_STORAGE_KEY, JSON.stringify(presetValues))
+    for (const def of presetDefinitionsFor('antigravity')) {
+      const v = presetMap.antigravity[def.id]
+      if (v) v.enable_tls_fingerprint = false
+    }
+    globalThis.localStorage?.setItem(ACCOUNT_TIER_STORAGE_KEY, JSON.stringify(presetMap))
     appStore.showSuccess(t('admin.accountTiers.templateSaved'))
   } catch (err: any) {
     appStore.showError(err?.message || t('admin.accountTiers.applyFailed'))
   }
 }
 
+// Resets only the active provider; other providers keep their saved values.
 function resetAllPresets(): void {
-  const defaults = createDefaultPresetMap()
-  for (const def of DEFAULT_ACCOUNT_TIER_PRESETS) {
-    Object.assign(presetValues[def.id], defaults[def.id])
+  const provider = activeProvider.value
+  const defaults = createDefaultProviderValues(provider)
+  for (const def of presetDefinitionsFor(provider)) {
+    Object.assign(presetMap[provider][def.id] as AccountTierPresetValues, defaults[def.id])
   }
   try {
-    globalThis.localStorage?.removeItem(ACCOUNT_TIER_STORAGE_KEY)
+    globalThis.localStorage?.setItem(ACCOUNT_TIER_STORAGE_KEY, JSON.stringify(presetMap))
   } catch {
-    // Ignore storage remove errors
+    // Ignore storage write errors
   }
-  appStore.showSuccess(t('admin.accountTiers.templateReset'))
+  appStore.showSuccess(
+    t('admin.accountTiers.templateReset', { provider: t(`admin.accountTiers.providers.${provider}`) })
+  )
 }
 
 function selectPreset(id: AccountTierPresetId): void {
-  activePresetId.value = id
+  activePresetByProvider[activeProvider.value] = id
+}
+
+function selectProvider(provider: TierProvider): void {
+  if (activeProvider.value === provider) return
+  activeProvider.value = provider
+  platformFilter.value = ''
+  selectedIds.value = []
 }
 
 function badgeToneClass(tone: AccountTierPresetDefinition['badgeTone']): string {
@@ -593,38 +644,27 @@ function badgeToneClass(tone: AccountTierPresetDefinition['badgeTone']): string 
 }
 
 function detectedTierClass(row: AccountListItem): string {
-  const tierId = detectAccountTierId(row, presetValues)
-  const found = DEFAULT_ACCOUNT_TIER_PRESETS.find((p) => p.id === tierId)
+  const tierId = detectAccountTierId(row, presetMap)
+  const found = findPresetDefinition(providerForAccount(row), tierId)
   if (!found) {
     return 'bg-gray-100 text-gray-700 dark:bg-dark-700 dark:text-gray-300'
   }
   return badgeToneClass(found.badgeTone)
 }
 
-function shortPresetLabel(id: AccountTierPresetId): string {
-  switch (id) {
-    case 'warmup':
-      return 'Warmup'
-    case 'pro':
-      return 'Pro'
-    case 'max5':
-      return 'Max 5x'
-    case 'max20':
-      return 'Max 20x'
-    case 'ultra5':
-      return 'Ultra 5x'
-    case 'ultra20':
-      return 'Ultra 20x'
-    case 'grok_oauth':
-      return 'Grok 1x'
-    case 'tier2_api':
-      return 'API P2'
-  }
-}
+const providerAccountCounts = computed(() => {
+  const counts = Object.fromEntries(TIER_PROVIDERS.map((p) => [p, 0])) as Record<TierProvider, number>
+  for (const acc of accounts.value) counts[providerForAccount(acc)] += 1
+  return counts
+})
+
+const providerAccounts = computed(() =>
+  accounts.value.filter((acc) => providerForAccount(acc) === activeProvider.value)
+)
 
 const availablePlatforms = computed(() => {
   const set = new Set<string>()
-  for (const acc of accounts.value) {
+  for (const acc of providerAccounts.value) {
     if (acc.platform) set.add(acc.platform)
   }
   return Array.from(set).sort()
@@ -632,7 +672,7 @@ const availablePlatforms = computed(() => {
 
 const filteredAccounts = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
-  return accounts.value.filter((acc) => {
+  return providerAccounts.value.filter((acc) => {
     if (platformFilter.value && acc.platform !== platformFilter.value) return false
     if (statusFilter.value === 'schedulable' && !(acc.status === 'active' && acc.schedulable)) return false
     if (statusFilter.value === 'active' && acc.status !== 'active') return false
@@ -707,21 +747,25 @@ async function applyPresetToAccounts(
   if (!isAdmin.value || targets.length === 0 || applying.value) return
   applying.value = true
   try {
-    const values = presetValues[presetId]
-    const buckets: Record<'anthropic_sub' | 'bedrock' | 'standard', number[]> = {
-      anthropic_sub: [],
-      bedrock: [],
-      standard: []
-    }
+    // Each account only receives a preset from its own provider's set.
+    const buckets = new Map<string, { provider: TierProvider; kind: AccountPayloadKind; ids: number[] }>()
+    let skipped = 0
     for (const acc of targets) {
-      buckets[classifyAccountKind(acc)].push(acc.id)
+      const provider = providerForAccount(acc)
+      if (!presetMap[provider][presetId]) {
+        skipped += 1
+        continue
+      }
+      const kind = classifyAccountKind(acc)
+      const key = `${provider}:${kind}`
+      if (!buckets.has(key)) buckets.set(key, { provider, kind, ids: [] })
+      buckets.get(key)!.ids.push(acc.id)
     }
 
     let totalSuccess = 0
-    let totalFailed = 0
-    for (const kind of ['anthropic_sub', 'bedrock', 'standard'] as const) {
-      const ids = buckets[kind]
-      if (ids.length === 0) continue
+    let totalFailed = skipped
+    for (const { provider, kind, ids } of buckets.values()) {
+      const values = presetMap[provider][presetId] as AccountTierPresetValues
       const payload = buildBulkUpdatePayloadForKind(kind, values)
       const res = await adminAPI.accounts.bulkUpdate(ids, payload)
       totalSuccess += res?.success ?? 0

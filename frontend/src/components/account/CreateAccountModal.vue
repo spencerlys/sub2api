@@ -3240,9 +3240,10 @@
         </div>
       </div>
 
-      <!-- TLS Fingerprint (all concrete non-Bedrock platforms) -->
+      <!-- TLS Fingerprint (all concrete non-Bedrock platforms except Antigravity, whose
+           real client is not Node.js; the backend ignores the flag for Antigravity) -->
       <div
-        v-if="accountCategory !== 'bedrock'"
+        v-if="accountCategory !== 'bedrock' && form.platform !== 'antigravity'"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="rounded-lg border border-gray-200 p-4 dark:border-dark-600" data-tour="account-form-tls-fingerprint">
@@ -4338,7 +4339,7 @@ const withTLSFingerprintExtra = (
   extra: Record<string, unknown> | undefined,
   type: string
 ): Record<string, unknown> | undefined => {
-  if (type === 'bedrock') return extra
+  if (type === 'bedrock' || form.platform === 'antigravity') return extra
   if (!tlsFingerprintEnabled.value) {
     return { ...(extra || {}), enable_tls_fingerprint: false }
   }
@@ -5207,6 +5208,11 @@ const defaultSchedulingTierForAccount = (
   }
   if (platform === 'antigravity' && agType === 'upstream') {
     return { concurrency: 30, loadFactor: 60, priority: 2 }
+  }
+  if (platform === 'antigravity') {
+    // Antigravity OAuth = one personal Google account (one IDE user). Isolated from the
+    // Anthropic Max 20x defaults; start at the warm-up tier and raise via Account Tiers.
+    return { concurrency: 1, loadFactor: 1, priority: 1 }
   }
   const isSubscriptionTier =
     category === 'oauth-based' ||

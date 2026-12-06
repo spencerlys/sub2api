@@ -42,13 +42,7 @@ func generateStableSessionID(contents []GeminiContent) string {
 }
 
 type TransformOptions struct {
-	// ClientSystemInContents moves the client's own system prompt (Claude Code,
-	// Codex, ...) out of systemInstruction into the first user turn, wrapped in
-	// <system_instructions>. Since 2026-12 the Antigravity upstream answers a
-	// systemInstruction carrying Claude Code's prompt with a bare 429 "Resource
-	// has been exhausted" on any account; the same text in contents is served.
-	ClientSystemInContents bool
-	EnableIdentityPatch    bool
+	EnableIdentityPatch bool
 	// IdentityPatch 可选：自定义注入到 systemInstruction 开头的身份防护提示词；
 	// 为空时使用默认模板（包含 [IDENTITY_PATCH] 及 SYSTEM_PROMPT_BEGIN 标记）。
 	IdentityPatch string
@@ -122,15 +116,9 @@ func TransformClaudeToGeminiWithOptions(claudeReq *ClaudeRequest, projectID, map
 	if err != nil {
 		return nil, fmt.Errorf("build contents: %w", err)
 	}
-	stableSessionID := generateStableSessionID(contents)
 
 	// 2. 构建 systemInstruction（使用 targetModel 而非原始请求模型，确保身份注入基于最终模型）
-	systemInstruction, clientSystemParts, movedToContents := buildSystemInstructionWithClientParts(claudeReq.System, targetModel, opts, claudeReq.Tools, messageSystemParts)
-	if movedToContents {
-		clientSystemParts = append(clientSystemParts, messageSystemParts...)
-		messageSystemParts = nil
-		contents = prependClientSystemToContents(contents, clientSystemParts)
-	}
+	systemInstruction := buildSystemInstruction(claudeReq.System, targetModel, opts, claudeReq.Tools)
 	if len(messageSystemParts) > 0 {
 		if systemInstruction == nil {
 			systemInstruction = &GeminiContent{Role: "user"}
@@ -160,8 +148,8 @@ func TransformClaudeToGeminiWithOptions(claudeReq *ClaudeRequest, projectID, map
 	// 5. 构建内部请求
 	innerRequest := GeminiRequest{
 		Contents: contents,
-		// 总是生成 sessionId，基于用户消息内容（在前置 system_instructions 之前计算，保持会话哈希稳定）
-		SessionID: stableSessionID,
+		// 总是生成 sessionId，基于用户消息内容
+		SessionID: generateStableSessionID(contents),
 	}
 
 	// toolConfig must always be present: upstream rejects requests without it,
@@ -319,29 +307,11 @@ var systemIdentityOpeners = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)^[ \t\r\n]*You are GPT-[0-9]+(?:\.[0-9]+)*(?:-[a-z0-9]+)* running in the Codex CLI\.?`),
 }
 
-// claudeCodeSecurityPolicyLine matches Claude Code's Anthropic-specific cyber
-// policy paragraph ("IMPORTANT: Assist with authorized security testing, ...").
-// Since 2026-12 the Antigravity upstream answers every request whose system
-// instruction carries this paragraph with a bare 429 "Resource has been
-// exhausted", even on an idle Ultra account, so Claude Code could not use any
-// Antigravity model. The paragraph is a client policy for Claude models and
-// carries no task context, so it is dropped before forwarding.
-var claudeCodeSecurityPolicyLine = regexp.MustCompile(`(?m)^[ \t]*IMPORTANT: Assist with authorized security testing[^\n]*(?:\r?\n)?`)
-
-// StripClientSecurityPolicy removes client-specific security policy paragraphs
-// that the Antigravity upstream rejects.
-func StripClientSecurityPolicy(text string) string {
-	if !strings.Contains(text, "Assist with authorized security testing") {
-		return text
-	}
-	return claudeCodeSecurityPolicyLine.ReplaceAllString(text, "")
-}
-
 // NeutralizeSystemIdentity removes leading client attribution and rewrites a
 // leading vendor identity sentence, preserving the rest of the system block.
 // Only Antigravity forwarding should use this; native Anthropic may require attribution.
 func NeutralizeSystemIdentity(text string) string {
-	text = StripClientSecurityPolicy(stripClaudeAttribution(text))
+	text = stripClaudeAttribution(text)
 	for _, re := range systemIdentityOpeners {
 		if loc := re.FindStringIndex(text); loc != nil {
 			if strings.HasPrefix(text[loc[1]:], ",") {
@@ -372,52 +342,12 @@ func stripClaudeAttribution(text string) string {
 	return rest
 }
 
-// prependClientSystemToContents puts the client system prompt at the start of
-// the first user turn. The text is identical on every request of a
-// conversation, so Gemini's implicit prompt-prefix cache still matches.
-func prependClientSystemToContents(contents []GeminiContent, clientParts []GeminiPart) []GeminiContent {
-	var texts []string
-	for _, p := range clientParts {
-		if t := strings.TrimSpace(p.Text); t != "" {
-			texts = append(texts, t)
-		}
-	}
-	if len(texts) == 0 {
-		return contents
-	}
-	part := GeminiPart{Text: "<system_instructions>\n" + strings.Join(texts, "\n\n") + "\n</system_instructions>"}
-	for i := range contents {
-		if contents[i].Role == "user" {
-			contents[i].Parts = append([]GeminiPart{part}, contents[i].Parts...)
-			return contents
-		}
-	}
-	return append([]GeminiContent{{Role: "user", Parts: []GeminiPart{part}}}, contents...)
-}
-
 // buildSystemInstruction 构建 systemInstruction（与 Antigravity-Manager 保持一致）
 func buildSystemInstruction(system json.RawMessage, modelName string, opts TransformOptions, tools []ClaudeTool) *GeminiContent {
-	// The single-value form always keeps the client prompt in systemInstruction.
-	opts.ClientSystemInContents = false
-	si, _, _ := buildSystemInstructionWithClientParts(system, modelName, opts, tools, nil)
-	return si
-}
-
-// buildSystemInstructionWithClientParts builds systemInstruction. With
-// opts.ClientSystemInContents the client's own system text is returned
-// separately instead of being placed in systemInstruction (unless the client
-// already provided native Antigravity identity).
-func buildSystemInstructionWithClientParts(system json.RawMessage, modelName string, opts TransformOptions, tools []ClaudeTool, messageSystemParts []GeminiPart) (*GeminiContent, []GeminiPart, bool) {
 	var parts []GeminiPart
 
 	// 先解析用户的 system prompt，检测是否已包含 Antigravity identity
 	userHasAntigravityIdentity := false
-	for _, p := range messageSystemParts {
-		if strings.Contains(p.Text, "You are Antigravity") {
-			userHasAntigravityIdentity = true
-			break
-		}
-	}
 	var userSystemParts []GeminiPart
 
 	if len(system) > 0 {
@@ -470,13 +400,7 @@ func buildSystemInstructionWithClientParts(system json.RawMessage, modelName str
 	}
 
 	// 添加用户的 system prompt
-	movedToContents := opts.ClientSystemInContents && !userHasAntigravityIdentity
-	var clientParts []GeminiPart
-	if movedToContents {
-		clientParts = userSystemParts
-	} else {
-		parts = append(parts, userSystemParts...)
-	}
+	parts = append(parts, userSystemParts...)
 
 	// 检测是否有 MCP 工具，如有且启用了 MCP XML 注入则注入 XML 调用协议
 	if opts.EnableMCPXML && hasMCPTools(tools) {
@@ -489,13 +413,13 @@ func buildSystemInstructionWithClientParts(system json.RawMessage, modelName str
 	}
 
 	if len(parts) == 0 {
-		return nil, clientParts, movedToContents
+		return nil
 	}
 
 	return &GeminiContent{
 		Role:  "user",
 		Parts: parts,
-	}, clientParts, movedToContents
+	}
 }
 
 // buildContents 构建 contents
@@ -532,11 +456,6 @@ func buildContents(messages []ClaudeMessage, toolIDToName map[string]string, isT
 
 		if role == "system" {
 			parts = trimSystemTextParts(parts)
-			for pi := range parts {
-				if parts[pi].Text != "" {
-					parts[pi].Text = StripClientSecurityPolicy(parts[pi].Text)
-				}
-			}
 			if !seenModel {
 				systemParts = append(systemParts, parts...)
 				continue

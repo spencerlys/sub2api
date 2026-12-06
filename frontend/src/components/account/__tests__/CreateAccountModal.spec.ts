@@ -967,11 +967,12 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
 
     expect(createAccountMock).toHaveBeenCalledTimes(2)
     for (const [payload] of createAccountMock.mock.calls) {
-      expect(payload.concurrency).toBe(8)
-      expect(payload.load_factor).toBe(15)
+      // Antigravity is isolated from the Anthropic Max 20x defaults: warm-up
+      // scheduling and no TLS fingerprint flag.
+      expect(payload.concurrency).toBe(1)
+      expect(payload.load_factor).toBe(1)
       expect(payload.priority).toBe(1)
       expect(payload.extra).toEqual({
-        enable_tls_fingerprint: true,
         mixed_scheduling: true,
         allow_overages: true,
         upstream_request_id_header: 'x-trace-id',

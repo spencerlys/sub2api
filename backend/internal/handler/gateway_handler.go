@@ -1622,14 +1622,18 @@ func buildAntigravityModelsCatalog(modelIDs []string) []antigravity.ClaudeModel 
 }
 
 // antigravityLatestModelPrefixes are the model families advertised by the
-// Antigravity catalog: Gemini 4 (Neon / Hydrogen / Carbon) and Claude 5.5.
-// Legacy IDs stay routable through account model_mapping, but are not listed.
+// Antigravity catalog: Gemini 4 (Neon / Hydrogen / Carbon), Claude 5.5 /
+// Fable, and the image model the user guide recommends
+// (gemini-3.1-flash-image). Legacy IDs stay routable through account
+// model_mapping, but are not listed.
 var antigravityLatestModelPrefixes = []string{
 	"gemini-4-neon",
 	"gemini-4-hydrogen",
 	"gemini-4-carbon",
+	"gemini-3.1-flash-image",
 	"claude-opus-5-5",
 	"claude-sonnet-5-5",
+	"claude-fable-5",
 }
 
 func isAntigravityLatestModel(id string) bool {

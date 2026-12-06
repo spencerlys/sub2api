@@ -2530,9 +2530,13 @@ func (a *Account) IsAnthropicOAuthOrSetupToken() bool {
 }
 
 // IsTLSFingerprintEnabled 检查是否启用 TLS 指纹伪装。
-// 适用于所有非 Bedrock 平台及账号类型（Bedrock 走 AWS IAM SigV4 直连，无需 TLS 指纹伪装）。
+// 适用于除 Bedrock 与 Antigravity 外的平台及账号类型：
+//   - Bedrock 走 AWS IAM SigV4 直连，无需 TLS 指纹伪装；
+//   - Antigravity 的官方客户端是 Go 语言服务器，内置 TLS 指纹模拟的是 Node.js / Claude Code，
+//     套在 antigravity User-Agent 上反而与真实客户端不符（且 token/配额/隐私请求仍走 Go TLS），
+//     因此对 Antigravity 账号一律关闭，即使 extra 中残留 enable_tls_fingerprint=true。
 func (a *Account) IsTLSFingerprintEnabled() bool {
-	if a == nil || a.IsBedrock() {
+	if a == nil || a.IsBedrock() || a.Platform == PlatformAntigravity {
 		return false
 	}
 	if a.Extra == nil {
