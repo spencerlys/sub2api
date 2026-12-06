@@ -430,6 +430,10 @@ type CreateAccountInput struct {
 	// SkipMixedChannelCheck skips the mixed channel risk check when binding groups.
 	// This should only be set when the caller has explicitly confirmed the risk.
 	SkipMixedChannelCheck bool
+	// preserveSourceConfig keeps the given values as they are instead of filling in create defaults.
+	// Set when copying an existing account, where a missing key or a zero is the source's own setting
+	// (e.g. no enable_tls_fingerprint means off, concurrency 0 means unlimited).
+	preserveSourceConfig bool
 }
 
 // ShadowOptions is the input for CreateShadow.

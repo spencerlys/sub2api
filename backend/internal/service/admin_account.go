@@ -318,6 +318,7 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 		AutoPauseOnExpired:    &autoPauseOnExpired,
 		SkipDefaultGroupBind:  true,
 		SkipMixedChannelCheck: true,
+		preserveSourceConfig:  true,
 	}
 	accountExtra, err := normalizeOpenAILongContextBillingExtra(input.Platform, input.Extra)
 	if err != nil {
@@ -575,12 +576,14 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		Credentials: input.Credentials,
 		Extra:       accountExtra,
 		ProxyID:     input.ProxyID,
-		Concurrency: normalizeAccountConcurrency(input.Platform, input.Type, input.Credentials, input.Concurrency),
+		Concurrency: input.Concurrency,
 		Priority:    input.Priority,
 		Status:      StatusActive,
 		Schedulable: true,
 	}
-	applyOptimalAccountCreateDefaults(account, input.LoadFactor == nil && input.Concurrency <= 0)
+	if !input.preserveSourceConfig {
+		applyOptimalAccountCreateDefaults(account, input.LoadFactor == nil && input.Concurrency <= 0)
+	}
 	groupSync := input.GroupSyncEnabled != nil && *input.GroupSyncEnabled
 	if groupSync && input.ProbeEnabled != nil && !*input.ProbeEnabled {
 		return nil, ErrUpstreamBillingGroupSyncRequiresProbe
