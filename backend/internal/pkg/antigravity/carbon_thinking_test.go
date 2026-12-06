@@ -52,6 +52,19 @@ func TestCarbonTierPreservesUpstreamSelection(t *testing.T) {
 		require.Empty(t, cfg.ThinkingConfig.ThinkingLevel)
 		require.Zero(t, cfg.ThinkingConfig.ThinkingBudget)
 	}
+	for _, model := range []string{"gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-sonar"} {
+		cfg := buildGenerationConfig(&ClaudeRequest{Model: model, Thinking: &ThinkingConfig{Type: "enabled", BudgetTokens: 4096}, OutputConfig: &ClaudeOutputConfig{Effort: "max"}})
+		require.NotNil(t, cfg.ThinkingConfig)
+		require.True(t, cfg.ThinkingConfig.IncludeThoughts)
+		require.Empty(t, cfg.ThinkingConfig.ThinkingLevel)
+		require.Zero(t, cfg.ThinkingConfig.ThinkingBudget)
+	}
+	for _, bare := range []string{"gemini-4-neon", "gemini-4-hydrogen"} {
+		cfg := buildGenerationConfig(&ClaudeRequest{Model: bare, OutputConfig: &ClaudeOutputConfig{Effort: "max"}})
+		require.NotNil(t, cfg.ThinkingConfig)
+		require.Equal(t, "xhigh", cfg.ThinkingConfig.ThinkingLevel)
+		require.Zero(t, cfg.ThinkingConfig.ThinkingBudget)
+	}
 	// Other models retain the existing budget behavior.
 	cfg := buildGenerationConfig(&ClaudeRequest{Model: "claude-sonnet-4-6", Thinking: &ThinkingConfig{Type: "enabled", BudgetTokens: 4096}})
 	require.Equal(t, 4096, cfg.ThinkingConfig.ThinkingBudget)

@@ -9,12 +9,12 @@ import (
 )
 
 func TestNormalizeAccountConcurrencyDefaultsInvalidGrokOAuthToOne(t *testing.T) {
-	require.Equal(t, 1, normalizeAccountConcurrency(PlatformGrok, AccountTypeOAuth, 0))
-	require.Equal(t, 1, normalizeAccountConcurrency(PlatformGrok, AccountTypeOAuth, -5))
+	require.Equal(t, 1, normalizeAccountConcurrency(PlatformGrok, AccountTypeOAuth, nil, 0))
+	require.Equal(t, 1, normalizeAccountConcurrency(PlatformGrok, AccountTypeOAuth, nil, -5))
 }
 
 func TestNormalizeAccountConcurrencyPreservesExplicitValues(t *testing.T) {
-	require.Equal(t, 50, normalizeAccountConcurrency(PlatformGrok, AccountTypeOAuth, 50))
-	require.Equal(t, 2, normalizeAccountConcurrency(PlatformOpenAI, AccountTypeOAuth, 2))
-	require.Equal(t, 2, normalizeAccountConcurrency(PlatformGrok, AccountTypeAPIKey, 2))
+	require.Equal(t, 50, normalizeAccountConcurrency(PlatformGrok, AccountTypeOAuth, nil, 50))
+	require.Equal(t, 2, normalizeAccountConcurrency(PlatformOpenAI, AccountTypeOAuth, nil, 2))
+	require.Equal(t, 2, normalizeAccountConcurrency(PlatformGrok, AccountTypeAPIKey, nil, 2))
 }

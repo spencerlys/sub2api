@@ -1095,40 +1095,55 @@
     <BaseDialog
       :show="showCcsClientSelect"
       :title="t('keys.ccsClientSelect.title')"
-      width="narrow"
+      width="normal"
       @close="closeCcsClientSelect"
     >
       <div class="space-y-4">
         <p class="text-sm text-gray-600 dark:text-gray-400">
           {{ t('keys.ccsClientSelect.description') }}
-	        </p>
-	        <div class="grid grid-cols-2 gap-3">
-	          <button
-	            @click="handleCcsClientSelect('claude')"
-	            class="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-gray-200 dark:border-dark-600 hover:border-primary-500 dark:hover:border-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-all"
-	          >
-	            <Icon name="terminal" size="xl" class="text-gray-600 dark:text-gray-400" />
-	            <span class="font-medium text-gray-900 dark:text-white">{{
-	              t('keys.ccsClientSelect.claudeCode')
-	            }}</span>
-	            <span class="text-xs text-gray-500 dark:text-gray-400">{{
-	              t('keys.ccsClientSelect.claudeCodeDesc')
-	            }}</span>
-	          </button>
-	          <button
-	            @click="handleCcsClientSelect('gemini')"
-	            class="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-gray-200 dark:border-dark-600 hover:border-primary-500 dark:hover:border-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-all"
-	          >
-	            <Icon name="sparkles" size="xl" class="text-gray-600 dark:text-gray-400" />
-	            <span class="font-medium text-gray-900 dark:text-white">{{
-	              t('keys.ccsClientSelect.geminiCli')
-	            }}</span>
-	            <span class="text-xs text-gray-500 dark:text-gray-400">{{
-	              t('keys.ccsClientSelect.geminiCliDesc')
-	            }}</span>
-	          </button>
-	        </div>
-	      </div>
+        </p>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <button
+            @click="handleCcsClientSelect('claude', 'gemini4')"
+            class="relative flex flex-col items-center gap-2 rounded-xl border-2 border-primary-400 bg-primary-50/40 p-4 text-center transition-all hover:border-primary-500 hover:bg-primary-50 dark:border-primary-600 dark:bg-primary-900/15 dark:hover:border-primary-500 dark:hover:bg-primary-900/30"
+          >
+            <span class="rounded-full bg-primary-500 px-2 py-0.5 text-[10px] font-semibold text-white">{{
+              t('keys.ccsClientSelect.recommendedBadge')
+            }}</span>
+            <Icon name="sparkles" size="xl" class="text-primary-600 dark:text-primary-400" />
+            <span class="font-medium text-gray-900 dark:text-white">{{
+              t('keys.ccsClientSelect.claudeGemini4')
+            }}</span>
+            <span class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{
+              t('keys.ccsClientSelect.claudeGemini4Desc')
+            }}</span>
+          </button>
+          <button
+            @click="handleCcsClientSelect('claude', 'claude55')"
+            class="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-gray-200 p-4 text-center transition-all hover:border-primary-500 hover:bg-primary-50 dark:border-dark-600 dark:hover:border-primary-500 dark:hover:bg-primary-900/20"
+          >
+            <Icon name="terminal" size="xl" class="text-gray-600 dark:text-gray-400" />
+            <span class="font-medium text-gray-900 dark:text-white">{{
+              t('keys.ccsClientSelect.claudeCode')
+            }}</span>
+            <span class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{
+              t('keys.ccsClientSelect.claudeCodeDesc')
+            }}</span>
+          </button>
+          <button
+            @click="handleCcsClientSelect('gemini', 'gemini4')"
+            class="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-gray-200 p-4 text-center transition-all hover:border-primary-500 hover:bg-primary-50 dark:border-dark-600 dark:hover:border-primary-500 dark:hover:bg-primary-900/20"
+          >
+            <Icon name="sparkles" size="xl" class="text-gray-600 dark:text-gray-400" />
+            <span class="font-medium text-gray-900 dark:text-white">{{
+              t('keys.ccsClientSelect.geminiCli')
+            }}</span>
+            <span class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{
+              t('keys.ccsClientSelect.geminiCliDesc')
+            }}</span>
+          </button>
+        </div>
+      </div>
       <template #footer>
         <div class="flex justify-end">
           <button @click="closeCcsClientSelect" class="btn btn-secondary">
@@ -1245,6 +1260,7 @@ import { KEY_GROUP_PROVIDERS, KEY_GROUP_PROVIDER_ICONS, getKeyGroupProvider, typ
 import {
   CC_SWITCH_USAGE_SCRIPT,
   buildCcSwitchImportDeeplink,
+  type CcSwitchAntigravityPreset,
   type CcSwitchClientType
 } from '@/utils/ccswitchImport'
 
@@ -2045,7 +2061,11 @@ const importToCcswitch = (row: ApiKey) => {
   executeCcsImport(row, platform === 'gemini' ? 'gemini' : 'claude')
 }
 
-const executeCcsImport = (row: ApiKey, clientType: CcSwitchClientType) => {
+const executeCcsImport = (
+  row: ApiKey,
+  clientType: CcSwitchClientType,
+  preset?: CcSwitchAntigravityPreset
+) => {
   const baseUrl = publicSettings.value?.api_base_url || window.location.origin
   const platform = row.group?.platform || 'anthropic'
 
@@ -2055,6 +2075,7 @@ const executeCcsImport = (row: ApiKey, clientType: CcSwitchClientType) => {
     baseUrl,
     platform,
     clientType,
+    preset,
     providerName,
     apiKey: row.key,
     usageScript
@@ -2075,9 +2096,12 @@ const executeCcsImport = (row: ApiKey, clientType: CcSwitchClientType) => {
   }
 }
 
-const handleCcsClientSelect = (clientType: CcSwitchClientType) => {
+const handleCcsClientSelect = (
+  clientType: CcSwitchClientType,
+  preset?: CcSwitchAntigravityPreset
+) => {
   if (pendingCcsRow.value) {
-    executeCcsImport(pendingCcsRow.value, clientType)
+    executeCcsImport(pendingCcsRow.value, clientType, preset)
   }
   showCcsClientSelect.value = false
   pendingCcsRow.value = null

@@ -133,6 +133,38 @@
           </nav>
         </div>
 
+        <!-- Antigravity CC Switch One-Click Import -->
+        <div
+          v-if="isCcSwitchTab && platform === 'antigravity'"
+          data-testid="antigravity-ccswitch-quick-import"
+          class="rounded-xl border border-primary-200 bg-primary-50/50 p-4 dark:border-primary-800/60 dark:bg-primary-950/20"
+        >
+          <p class="text-sm font-semibold text-gray-900 dark:text-white">
+            {{ t('keys.useKeyModal.antigravity.ccSwitchQuickImport.title') }}
+          </p>
+          <p class="mt-1 text-xs text-gray-600 dark:text-gray-400">
+            {{ t('keys.useKeyModal.antigravity.ccSwitchQuickImport.description') }}
+          </p>
+          <div class="mt-3 flex flex-wrap gap-2.5">
+            <a
+              :href="buildAntigravityCcSwitchDeeplink('gemini4')"
+              data-testid="ccswitch-import-gemini4"
+              class="btn btn-primary inline-flex items-center gap-1.5 text-xs"
+            >
+              <Icon name="sparkles" size="sm" />
+              {{ t('keys.useKeyModal.antigravity.ccSwitchQuickImport.gemini4Btn') }}
+            </a>
+            <a
+              :href="buildAntigravityCcSwitchDeeplink('claude55')"
+              data-testid="ccswitch-import-claude55"
+              class="btn btn-secondary inline-flex items-center gap-1.5 text-xs"
+            >
+              <Icon name="terminal" size="sm" />
+              {{ t('keys.useKeyModal.antigravity.ccSwitchQuickImport.claude55Btn') }}
+            </a>
+          </div>
+        </div>
+
         <!-- Step-by-step guide (desktop apps, mobile apps, installers) -->
         <ol v-if="currentGuide.length" data-testid="use-key-guide" class="space-y-2.5">
           <li
@@ -305,6 +337,12 @@ import { useClipboard } from '@/composables/useClipboard'
 import { buildCodexModelCatalogUrl, fetchCodexModelsManifest } from '@/api/codex'
 import type { GroupPlatform } from '@/types'
 import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
+import {
+  ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS,
+  CC_SWITCH_USAGE_SCRIPT,
+  buildCcSwitchImportDeeplink,
+  type CcSwitchAntigravityPreset
+} from '@/utils/ccswitchImport'
 import {
   findCodexCatalogModel,
   formatCodexReasoningEffortTomlLine,
@@ -1026,7 +1064,11 @@ const currentFiles = computed((): FileConfig[] => {
       }
       if (activeClientTab.value === 'claude') {
         if (isCcSwitchTab.value) return generateCcSwitchFiles(antigravityRoot, apiKey)
-        return [generateClaudeCodeInstallFile(), ...generateAnthropicFiles(antigravityRoot, apiKey)]
+        return [
+          generateClaudeCodeInstallFile(),
+          ...generateAnthropicFiles(antigravityRoot, apiKey),
+          generateAntigravityGemini4SettingsFile(antigravityRoot, apiKey)
+        ]
       }
       if (activeClientTab.value === 'codex') {
         return generateRoutedCodexFiles(apiBase, apiKey, 'antigravity')
@@ -1036,7 +1078,7 @@ const currentFiles = computed((): FileConfig[] => {
           generateGeminiCliContent(
             antigravityRoot,
             apiKey,
-            'gemini-3.1-pro',
+            'gemini-4-neon-high',
             t('keys.useKeyModal.antigravity.modelComment')
           ),
           {
@@ -1141,12 +1183,72 @@ REM ${npmLine}`
   return { path: t('keys.useKeyModal.claudeInstall.title'), content }
 }
 
+function buildAntigravityCcSwitchDeeplink(preset: CcSwitchAntigravityPreset): string {
+  const baseUrl = props.baseUrl || window.location.origin
+  return buildCcSwitchImportDeeplink({
+    baseUrl,
+    platform: 'antigravity',
+    clientType: 'claude',
+    preset,
+    providerName: 'sub2api',
+    apiKey: props.apiKey,
+    usageScript: CC_SWITCH_USAGE_SCRIPT
+  })
+}
+
+function generateAntigravityGemini4SettingsFile(baseUrl: string, apiKey: string): FileConfig {
+  return {
+    path: t('keys.useKeyModal.antigravity.gemini4SettingsTitle'),
+    hint: t('keys.useKeyModal.antigravity.gemini4SettingsHint'),
+    content: JSON.stringify(
+      {
+        $schema: 'https://json.schemastore.org/claude-code-settings.json',
+        env: {
+          ANTHROPIC_BASE_URL: baseUrl,
+          ANTHROPIC_AUTH_TOKEN: apiKey,
+          ANTHROPIC_MODEL: ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS.model,
+          ANTHROPIC_DEFAULT_OPUS_MODEL: ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS.opusModel,
+          ANTHROPIC_DEFAULT_SONNET_MODEL: ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS.sonnetModel,
+          ANTHROPIC_DEFAULT_HAIKU_MODEL: ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS.haikuModel,
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
+        }
+      },
+      null,
+      2
+    )
+  }
+}
+
 function generateCcSwitchFiles(baseRoot: string, apiKey: string): FileConfig[] {
-  return [
+  const files: FileConfig[] = [
     { path: t('keys.useKeyModal.ccSwitch.brewTitle'), content: 'brew install --cask cc-switch' },
     { path: t('keys.useKeyModal.fields.endpointUrl'), content: baseRoot },
     { path: t('keys.useKeyModal.fields.apiKey'), content: apiKey }
   ]
+  if (props.platform === 'antigravity') {
+    files.push({
+      path: t('keys.useKeyModal.antigravity.ccSwitchModelsTitle'),
+      hint: t('keys.useKeyModal.antigravity.ccSwitchModelsHint'),
+      content: `# Gemini 4 Carbon (旗舰推理 / Opus 槽位)
+gemini-4-carbon-high
+gemini-4-carbon-medium
+gemini-4-carbon-low
+
+# Gemini 4 Neon (前沿编程主力 / 主模型 & Sonnet 槽位)
+gemini-4-neon-xhigh
+gemini-4-neon-high
+gemini-4-neon-medium
+gemini-4-neon-low
+
+# Gemini 4 Hydrogen (高吞吐极速 Agent / Haiku 槽位)
+gemini-4-hydrogen-xhigh
+gemini-4-hydrogen-high
+gemini-4-hydrogen-medium
+gemini-4-hydrogen-low
+gemini-4-hydrogen-sonar`
+    })
+  }
+  return files
 }
 
 function generateClaudeDesktopFiles(baseRoot: string, apiKey: string): FileConfig[] {
@@ -1292,7 +1394,7 @@ function generateAntigravityIdeWorkaroundFiles(
     },
     {
       path: t('keys.useKeyModal.fields.modelId'),
-      content: 'claude-sonnet-4-6',
+      content: 'gemini-4-neon-high',
       hint: t('keys.useKeyModal.antigravity.ideWorkaround.modelHint')
     }
   ]
@@ -2078,6 +2180,31 @@ function generateOpenCodeConfig(platform: string, baseUrl: string, apiKey: strin
   }
 
   const antigravityGeminiModels = {
+    'gemini-4-carbon-high': {
+      name: 'Gemini 4 Carbon (High)',
+      limit: { context: 1048576, output: 65536 },
+      modalities: { input: ['text', 'image', 'pdf'], output: ['text'] }
+    },
+    'gemini-4-neon-xhigh': {
+      name: 'Gemini 4 Neon (xHigh)',
+      limit: { context: 1048576, output: 65536 },
+      modalities: { input: ['text', 'image', 'pdf'], output: ['text'] }
+    },
+    'gemini-4-neon-high': {
+      name: 'Gemini 4 Neon (High)',
+      limit: { context: 1048576, output: 65536 },
+      modalities: { input: ['text', 'image', 'pdf'], output: ['text'] }
+    },
+    'gemini-4-hydrogen-xhigh': {
+      name: 'Gemini 4 Hydrogen (xHigh)',
+      limit: { context: 1048576, output: 65536 },
+      modalities: { input: ['text', 'image', 'pdf'], output: ['text'] }
+    },
+    'gemini-4-hydrogen-high': {
+      name: 'Gemini 4 Hydrogen (High)',
+      limit: { context: 1048576, output: 65536 },
+      modalities: { input: ['text', 'image', 'pdf'], output: ['text'] }
+    },
     'gemini-2.5-flash': {
       name: 'Gemini 2.5 Flash',
       limit: {
@@ -2216,6 +2343,28 @@ function generateOpenCodeConfig(platform: string, baseUrl: string, apiKey: strin
     }
   }
   const claudeModels = {
+    'claude-opus-5-5-high': {
+      name: 'Claude Opus 5.5 (High)',
+      limit: { context: 1000000, output: 128000 },
+      modalities: { input: ['text', 'image', 'pdf'], output: ['text'] },
+      options: { thinking: { type: 'adaptive' } }
+    },
+    'claude-sonnet-5-5-high': {
+      name: 'Claude Sonnet 5.5 (High)',
+      limit: { context: 1000000, output: 128000 },
+      modalities: { input: ['text', 'image', 'pdf'], output: ['text'] },
+      options: { thinking: { type: 'adaptive' } }
+    },
+    'gemini-4-carbon-high': {
+      name: 'Gemini 4 Carbon (High)',
+      limit: { context: 1048576, output: 65536 },
+      modalities: { input: ['text', 'image', 'pdf'], output: ['text'] }
+    },
+    'gemini-4-neon-high': {
+      name: 'Gemini 4 Neon (High)',
+      limit: { context: 1048576, output: 65536 },
+      modalities: { input: ['text', 'image', 'pdf'], output: ['text'] }
+    },
     'claude-fable-5-1': {
       name: 'Claude Fable 5.1',
       limit: {

@@ -37,45 +37,45 @@ func TestAntigravityGatewayService_GetMappedModel(t *testing.T) {
 			expected:       "my-opus",
 		},
 
-		// 2. 默认映射（DefaultAntigravityModelMapping）
+		// 2. 默认映射（DefaultAntigravityModelMapping：旧 Claude 4.x / Haiku 自动升级至 5.5）
 		{
-			name:           "默认映射 - claude-opus-4-6 → claude-opus-4-6-thinking",
+			name:           "默认映射 - claude-opus-4-6 → claude-opus-5-5-high",
 			requestedModel: "claude-opus-4-6",
 			accountMapping: nil,
-			expected:       "claude-opus-4-6-thinking",
+			expected:       "claude-opus-5-5-high",
 		},
 		{
-			name:           "默认映射 - claude-opus-4-5-20251101 → claude-opus-4-6-thinking",
+			name:           "默认映射 - claude-opus-4-5-20251101 → claude-opus-5-5-high",
 			requestedModel: "claude-opus-4-5-20251101",
 			accountMapping: nil,
-			expected:       "claude-opus-4-6-thinking",
+			expected:       "claude-opus-5-5-high",
 		},
 		{
-			name:           "默认映射 - claude-opus-4-5-thinking → claude-opus-4-6-thinking",
+			name:           "默认映射 - claude-opus-4-5-thinking → claude-opus-5-5-high",
 			requestedModel: "claude-opus-4-5-thinking",
 			accountMapping: nil,
-			expected:       "claude-opus-4-6-thinking",
+			expected:       "claude-opus-5-5-high",
 		},
 		{
-			name:           "默认映射 - claude-haiku-4-5 → claude-sonnet-4-6",
+			name:           "默认映射 - claude-haiku-4-5 → claude-sonnet-5-5-low",
 			requestedModel: "claude-haiku-4-5",
 			accountMapping: nil,
-			expected:       "claude-sonnet-4-6",
+			expected:       "claude-sonnet-5-5-low",
 		},
 		{
-			name:           "默认映射 - claude-haiku-4-5-20251001 → claude-sonnet-4-6",
+			name:           "默认映射 - claude-haiku-4-5-20251001 → claude-sonnet-5-5-low",
 			requestedModel: "claude-haiku-4-5-20251001",
 			accountMapping: nil,
-			expected:       "claude-sonnet-4-6",
+			expected:       "claude-sonnet-5-5-low",
 		},
 		{
-			name:           "默认映射 - claude-sonnet-4-5-20250929 → claude-sonnet-4-6",
+			name:           "默认映射 - claude-sonnet-4-5-20250929 → claude-sonnet-5-5-high",
 			requestedModel: "claude-sonnet-4-5-20250929",
 			accountMapping: nil,
-			expected:       "claude-sonnet-4-6",
+			expected:       "claude-sonnet-5-5-high",
 		},
 
-		// 3. 默认映射中的透传（映射到自己）
+		// 3. 默认映射中的透传与升级
 		{
 			name:           "默认映射透传 - claude-fable-5-1",
 			requestedModel: "claude-fable-5-1",
@@ -89,10 +89,10 @@ func TestAntigravityGatewayService_GetMappedModel(t *testing.T) {
 			expected:       "claude-fable-5",
 		},
 		{
-			name:           "默认映射透传 - claude-sonnet-4-6",
+			name:           "默认映射升级 - claude-sonnet-4-6 → claude-sonnet-5-5-high",
 			requestedModel: "claude-sonnet-4-6",
 			accountMapping: nil,
-			expected:       "claude-sonnet-4-6",
+			expected:       "claude-sonnet-5-5-high",
 		},
 		{
 			name:           "显式 canonical 选择 - claude-sonnet-4-5 透传",
@@ -101,28 +101,40 @@ func TestAntigravityGatewayService_GetMappedModel(t *testing.T) {
 			expected:       "claude-sonnet-4-5",
 		},
 		{
-			name:           "默认映射透传 - claude-opus-4-8",
+			name:           "默认映射升级 - claude-opus-4-8 → claude-opus-5-5-high",
 			requestedModel: "claude-opus-4-8",
 			accountMapping: nil,
-			expected:       "claude-opus-4-8",
+			expected:       "claude-opus-5-5-high",
 		},
 		{
-			name:           "默认映射透传 - claude-opus-4-7",
+			name:           "默认映射升级 - claude-opus-4-7 → claude-opus-5-5-high",
 			requestedModel: "claude-opus-4-7",
 			accountMapping: nil,
-			expected:       "claude-opus-4-7",
+			expected:       "claude-opus-5-5-high",
 		},
 		{
-			name:           "默认映射透传 - claude-opus-4-6-thinking",
+			name:           "默认映射升级 - claude-opus-4-6-thinking → claude-opus-5-5-high",
 			requestedModel: "claude-opus-4-6-thinking",
 			accountMapping: nil,
-			expected:       "claude-opus-4-6-thinking",
+			expected:       "claude-opus-5-5-high",
 		},
 		{
-			name:           "默认映射 - claude-sonnet-4-5-thinking → claude-sonnet-4-6",
+			name:           "默认映射 - claude-sonnet-4-5-thinking → claude-sonnet-5-5-high",
 			requestedModel: "claude-sonnet-4-5-thinking",
 			accountMapping: nil,
-			expected:       "claude-sonnet-4-6",
+			expected:       "claude-sonnet-5-5-high",
+		},
+		{
+			name:           "默认映射透传 - gemini-4-neon-high",
+			requestedModel: "gemini-4-neon-high",
+			accountMapping: nil,
+			expected:       "gemini-4-neon-high",
+		},
+		{
+			name:           "默认映射裸名解析 - gemini-4-neon → gemini-4-neon-high",
+			requestedModel: "gemini-4-neon",
+			accountMapping: nil,
+			expected:       "gemini-4-neon-high",
 		},
 		{
 			name:           "账户显式目标只映射一步 - custom-sonnet → claude-sonnet-4-5",

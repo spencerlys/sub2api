@@ -31,7 +31,7 @@ func TestDefaultAntigravityModelMapping_ContainsNewClaudeModels(t *testing.T) {
 	cases := map[string]string{
 		"claude-fable-5-1": "claude-fable-5-1",
 		"claude-fable-5":   "claude-fable-5",
-		"claude-opus-4-8":  "claude-opus-4-8",
+		"claude-opus-4-8":  "claude-opus-5-5-high",
 	}
 	for from, want := range cases {
 		got, ok := DefaultAntigravityModelMapping[from]
@@ -49,8 +49,12 @@ func TestDefaultAntigravityModelMapping_PreservesExplicitSonnet45AndMigratesLega
 
 	cases := map[string]string{
 		"claude-sonnet-4-5":          "claude-sonnet-4-5",
-		"claude-sonnet-4-5-thinking": "claude-sonnet-4-6",
-		"claude-sonnet-4-5-20250929": "claude-sonnet-4-6",
+		"claude-sonnet-4-6":          "claude-sonnet-5-5-high",
+		"claude-sonnet-4-5-thinking": "claude-sonnet-5-5-high",
+		"claude-sonnet-4-5-20250929": "claude-sonnet-5-5-high",
+		"claude-haiku-4-5":           "claude-sonnet-5-5-low",
+		"claude-haiku-4-5-20251001":  "claude-sonnet-5-5-low",
+		"claude-haiku-5-5":           "claude-sonnet-5-5-low",
 	}
 	for model, want := range cases {
 		if got := DefaultAntigravityModelMapping[model]; got != want {
@@ -107,19 +111,35 @@ func TestDefaultAntigravityModelMapping_Gemini38FlashModels(t *testing.T) {
 
 func TestDefaultAntigravityModelMapping_Gemini4ArgonAndClaude55Models(t *testing.T) {
 	cases := map[string]string{
-		"gemini-4-carbon":          "gemini-4-carbon",
-		"gemini-4-argon":           "gemini-4-argon-high",
-		"gemini-4-argon-high":      "gemini-4-argon-high",
-		"gemini-4-argon-low":       "gemini-4-argon-low",
-		"gemini-4-argon-medium":    "gemini-4-argon-medium",
-		"claude-opus-5-5":          "claude-opus-5-5-high",
-		"claude-opus-5-5-high":     "claude-opus-5-5-high",
-		"claude-opus-5-5-low":      "claude-opus-5-5-low",
-		"claude-opus-5-5-medium":   "claude-opus-5-5-medium",
-		"claude-sonnet-5-5":        "claude-sonnet-5-5-high",
-		"claude-sonnet-5-5-high":   "claude-sonnet-5-5-high",
-		"claude-sonnet-5-5-low":    "claude-sonnet-5-5-low",
-		"claude-sonnet-5-5-medium": "claude-sonnet-5-5-medium",
+		"gemini-4-carbon":                "gemini-4-carbon",
+		"gemini-4-carbon-low":            "gemini-4-carbon-low",
+		"gemini-4-carbon-medium":         "gemini-4-carbon-medium",
+		"gemini-4-carbon-high":           "gemini-4-carbon-high",
+		"gemini-4-neon":                  "gemini-4-neon",
+		"gemini-4-neon-low":              "gemini-4-neon-low",
+		"gemini-4-neon-medium":           "gemini-4-neon-medium",
+		"gemini-4-neon-high":             "gemini-4-neon-high",
+		"gemini-4-neon-xhigh":            "gemini-4-neon-xhigh",
+		"gemini-4-hydrogen":              "gemini-4-hydrogen",
+		"gemini-4-hydrogen-low":          "gemini-4-hydrogen-low",
+		"gemini-4-hydrogen-medium":       "gemini-4-hydrogen-medium",
+		"gemini-4-hydrogen-high":         "gemini-4-hydrogen-high",
+		"gemini-4-hydrogen-xhigh":        "gemini-4-hydrogen-xhigh",
+		"gemini-4-hydrogen-tiered-high":  "gemini-4-hydrogen-tiered-high",
+		"gemini-4-hydrogen-tiered-xhigh": "gemini-4-hydrogen-tiered-xhigh",
+		"gemini-4-hydrogen-sonar":        "gemini-4-hydrogen-sonar",
+		"gemini-4-argon":                 "gemini-4-argon-high",
+		"gemini-4-argon-high":            "gemini-4-argon-high",
+		"gemini-4-argon-low":             "gemini-4-argon-low",
+		"gemini-4-argon-medium":          "gemini-4-argon-medium",
+		"claude-opus-5-5":                "claude-opus-5-5-high",
+		"claude-opus-5-5-high":           "claude-opus-5-5-high",
+		"claude-opus-5-5-low":            "claude-opus-5-5-low",
+		"claude-opus-5-5-medium":         "claude-opus-5-5-medium",
+		"claude-sonnet-5-5":              "claude-sonnet-5-5-high",
+		"claude-sonnet-5-5-high":         "claude-sonnet-5-5-high",
+		"claude-sonnet-5-5-low":          "claude-sonnet-5-5-low",
+		"claude-sonnet-5-5-medium":       "claude-sonnet-5-5-medium",
 	}
 	for from, want := range cases {
 		if got := DefaultAntigravityModelMapping[from]; got != want {

@@ -194,27 +194,37 @@ export default {
         note: 'System One is non-streaming and is not compatible with Chat Completions, Responses, Claude Code, or Codex clients.',
       },
       antigravity: {
-        description: 'Configure API access for Antigravity group. Select the configuration method based on your client.',
+        description: 'Configure API access for Antigravity group. Run the full Gemini 4 series (Carbon / Neon / Hydrogen) and Claude 5.5 directly in Claude Code or CC Switch.',
         claudeCode: 'Claude Code',
         geminiCli: 'Gemini CLI',
-        modelComment: 'Alternatives: gemini-3-flash / gemini-2.5-pro / gemini-3.1-flash-image',
-        claudeNote: 'These environment variables will be active in the current terminal session. For permanent configuration, add them to ~/.bashrc, ~/.zshrc, or the appropriate configuration file.',
+        modelComment: 'Alternatives: gemini-4-carbon-high / gemini-4-neon-xhigh / gemini-4-hydrogen-high / gemini-3.1-flash-image',
+        claudeNote: 'Inside Claude Code, run /model gemini-4-neon-high (or gemini-4-carbon-high / gemini-4-neon-xhigh / gemini-4-hydrogen-high) anytime, or save the Gemini 4 preset settings.json below.',
+        gemini4SettingsTitle: '~/.claude/settings.json (Gemini 4 Full-Series Preset · Recommended)',
+        gemini4SettingsHint: 'Sets Claude Code default/Sonnet to Gemini 4 Neon High, Opus/Plan to Carbon High, and Haiku subagents to Hydrogen Low; switch models anytime with /model.',
+        ccSwitchModelsTitle: 'Gemini 4 Full-Series Model IDs (for CC Switch Fetch Models or Claude Code /model)',
+        ccSwitchModelsHint: 'One-click import fills all 4 model slots automatically; for manual setup, click Fetch Models in CC Switch to pick from the live list.',
+        ccSwitchQuickImport: {
+          title: 'One-Click Import to CC Switch (Auto-configures Endpoint, Model Slots & Balance)',
+          description: 'Click below to launch CC Switch with the /antigravity endpoint and recommended model slots pre-filled:',
+          gemini4Btn: 'Import: Claude Code · Gemini 4 Suite (Recommended)',
+          claude55Btn: 'Import: Claude Code · Claude 5.5 Suite'
+        },
         geminiNote: 'Path rule: Gemini CLI appends /v1beta automatically, so omit /v1beta in GOOGLE_GEMINI_BASE_URL above; for Google SDK or raw REST calls, use the /antigravity/v1beta URL below.',
         v1betaTitle: 'Google GenAI SDK / Native Gemini REST Clients (with /v1beta)',
         v1betaHint: 'Use this versioned endpoint for native REST or image generation (gemini-3.1-flash-image); /antigravity/v1beta pins routing strictly to Antigravity nodes.',
         geminiSteps: {
           cliNoV1beta: 'Gemini CLI: use the first block below WITHOUT /v1beta (Gemini CLI appends /v1beta/models/... automatically; adding /v1beta causes a 404).',
-          sdkWithV1beta: 'Google GenAI SDK / Cherry Studio (Gemini mode) / Native image REST: use the second URL below WITH /antigravity/v1beta.'
+          sdkWithV1beta: 'Google GenAI SDK / Cherry Studio (Gemini mode) / Native image REST: use the second URL below WITH /antigravity/v1beta (supports full Gemini 4 series and gemini-3.1-flash-image).'
         },
         ideWorkaround: {
           description: 'Why the native Google Antigravity client cannot accept custom API keys directly, and how to use this key inside Antigravity IDE, Cursor, or Cherry Studio.',
           openaiUrlTitle: 'Option 1: OpenAI-Compatible Base URL (Cursor / Cherry Studio / Cline, with /v1)',
           anthropicUrlTitle: 'Option 2: Anthropic Base URL (Cline / Roo Code in Anthropic mode, without /v1)',
-          modelHint: 'Popular models: claude-sonnet-4-6, claude-opus-4-6, claude-sonnet-5-5, gemini-3.1-pro, gemini-3-flash',
+          modelHint: 'Popular models: gemini-4-neon-high, gemini-4-neon-xhigh, gemini-4-carbon-high, gemini-4-hydrogen-high, claude-sonnet-5-5-high, claude-opus-5-5-high',
           steps: {
             unsupported: 'The official Google Antigravity client (built-in IDE Agent panel, desktop app, and agy CLI) requires Google OAuth sign-in and does not support Bring-Your-Own-Key (BYOK) or custom Base URLs.',
             workaround: 'Workaround: Because Antigravity IDE is built on VS Code, install the Cline, Roo Code, or Continue extension from its marketplace (or open Cursor / Cherry Studio) to use this key.',
-            openaiMode: 'Option 1 (Universal): Choose “OpenAI Compatible” and enter the /v1 Base URL below to access both Claude and Gemini models.',
+            openaiMode: 'Option 1 (Universal): Choose “OpenAI Compatible” and enter the /v1 Base URL below to access both Gemini 4 and Claude 5.5 models.',
             anthropicMode: 'Option 2 (Native Thinking): Choose “Anthropic” in Cline / Roo Code and enter the /antigravity Base URL below (without /v1).'
           }
         }
@@ -360,12 +370,15 @@ export default {
     ipRestrictionEnabled: 'IP restriction enabled',
     ccSwitchNotInstalled: 'CC-Switch is not installed or the protocol handler is not registered. Please install CC-Switch first or manually copy the API key.',
     ccsClientSelect: {
-      title: 'Select Client',
-      description: 'Please select the client type to import to CC-Switch:',
-      claudeCode: 'Claude Code',
-      claudeCodeDesc: 'Import as Claude Code configuration',
-      geminiCli: 'Gemini CLI',
-      geminiCliDesc: 'Import as Gemini CLI configuration',
+      title: 'Select CC Switch Preset',
+      description: 'Choose the client and model preset to import into CC Switch (you can still fetch or switch to any model inside CC Switch):',
+      recommendedBadge: 'Recommended · Gemini 4',
+      claudeGemini4: 'Claude Code · Gemini 4 Suite',
+      claudeGemini4Desc: 'Neon High default · Carbon High for Opus · Hydrogen Low for Haiku',
+      claudeCode: 'Claude Code · Claude 5.5',
+      claudeCodeDesc: 'Sonnet 5.5 High default · Opus 5.5 High · Sonnet 5.5 Low for Haiku',
+      geminiCli: 'Gemini CLI · Gemini 4',
+      geminiCliDesc: 'Import to Gemini CLI (defaults to gemini-4-neon-high)',
     },
     // Quota and expiration
     quotaLimit: 'Quota Limit',

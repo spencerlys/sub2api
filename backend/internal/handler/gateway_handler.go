@@ -1230,6 +1230,10 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		writeModelsList(c, platform, []string{typesafe.JevLatestModel})
 		return
 	}
+	if platform == service.PlatformAntigravity {
+		writeModelsListResponse(c, antigravity.DefaultModels())
+		return
+	}
 
 	writeModelsListResponse(c, claude.DefaultModels)
 }
@@ -1361,6 +1365,10 @@ func writeModelsList(c *gin.Context, platform string, modelIDs []string) {
 	}
 	if platform == service.PlatformGrok {
 		writeGrokModelsList(c, modelIDs)
+		return
+	}
+	if platform == service.PlatformAntigravity {
+		writeModelsListResponse(c, buildAntigravityModelsCatalog(modelIDs))
 		return
 	}
 	models := make([]claude.Model, 0, len(modelIDs))
@@ -1566,12 +1574,76 @@ func mergeModelIDs(primary, secondary []string) []string {
 	return merged
 }
 
-// AntigravityModels 返回 Antigravity 支持的全部模型
-// GET /antigravity/models
+func buildAntigravityModelsCatalog(modelIDs []string) []antigravity.ClaudeModel {
+	defaults := antigravity.DefaultModels()
+	defaultsByID := make(map[string]antigravity.ClaudeModel, len(defaults))
+	for _, m := range defaults {
+		defaultsByID[m.ID] = m
+	}
+
+	availableSet := make(map[string]struct{}, len(modelIDs))
+	for _, rawID := range modelIDs {
+		id := strings.TrimSpace(rawID)
+		if id == "" || strings.Contains(id, "*") {
+			continue
+		}
+		availableSet[id] = struct{}{}
+	}
+
+	models := make([]antigravity.ClaudeModel, 0, len(availableSet))
+	seen := make(map[string]struct{}, len(availableSet))
+	for _, def := range defaults {
+		if _, ok := availableSet[def.ID]; ok {
+			models = append(models, def)
+			seen[def.ID] = struct{}{}
+		}
+	}
+	for _, rawID := range modelIDs {
+		id := strings.TrimSpace(rawID)
+		if id == "" || strings.Contains(id, "*") {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		if def, ok := defaultsByID[id]; ok {
+			models = append(models, def)
+			continue
+		}
+		models = append(models, antigravity.ClaudeModel{
+			ID:          id,
+			Type:        "model",
+			DisplayName: id,
+			CreatedAt:   "2026-11-01T00:00:00Z",
+		})
+	}
+	return models
+}
+
+// AntigravityModels 返回 Antigravity 当前分组实际可调度的模型目录（无账号映射时回退默认目录）
+// GET /antigravity/models, GET /antigravity/v1/models, GET /antigravity/v1/models/:model
 // 分组级模型白名单开启时按白名单过滤。
 func (h *GatewayHandler) AntigravityModels(c *gin.Context) {
-	models := antigravity.DefaultModels()
-	if apiKey, ok := middleware2.GetAPIKeyFromContext(c); ok && apiKey != nil && apiKey.Group != nil && apiKey.Group.ModelAllowlistEnabled() {
+	apiKey, _ := middleware2.GetAPIKeyFromContext(c)
+	var groupID *int64
+	if apiKey != nil && apiKey.Group != nil {
+		groupID = &apiKey.Group.ID
+	}
+
+	var availableModels []string
+	if h != nil && h.gatewayService != nil {
+		availableModels = h.gatewayService.GetAvailableModels(c.Request.Context(), groupID, service.PlatformAntigravity)
+	}
+
+	var models []antigravity.ClaudeModel
+	if len(availableModels) > 0 {
+		models = buildAntigravityModelsCatalog(availableModels)
+	} else {
+		models = antigravity.DefaultModels()
+	}
+
+	if apiKey != nil && apiKey.Group != nil && apiKey.Group.ModelAllowlistEnabled() {
 		filtered := make([]antigravity.ClaudeModel, 0, len(models))
 		for _, model := range models {
 			if apiKey.Group.ModelAllowlist.Allows(model.ID) {
@@ -1580,10 +1652,7 @@ func (h *GatewayHandler) AntigravityModels(c *gin.Context) {
 		}
 		models = filtered
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"object": "list",
-		"data":   models,
-	})
+	writeModelsListResponse(c, models)
 }
 
 func cloneAPIKeyWithGroup(apiKey *service.APIKey, group *service.Group) *service.APIKey {

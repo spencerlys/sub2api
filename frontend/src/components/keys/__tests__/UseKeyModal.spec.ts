@@ -1336,27 +1336,34 @@ describe('UseKeyModal Claude clients guide', () => {
   it('provides CC Switch, Claude Code install, Claude Desktop, Gemini CLI (/v1beta split), Antigravity IDE workaround, and Chatbox guides for antigravity keys', async () => {
     const wrapper = mountAnthropic({ platform: 'antigravity' })
 
-    // Default Claude Code tab includes install block + normalized /antigravity base URL (without /v1 prefix)
+    // Default Claude Code tab includes install block + normalized /antigravity base URL + Gemini 4 preset settings.json
     expect(allCode(wrapper)).toContain('curl -fsSL https://claude.ai/install.sh | bash')
     expect(allCode(wrapper)).toContain('https://gateway.example.test/antigravity')
+    expect(allCode(wrapper)).toContain('"ANTHROPIC_MODEL": "gemini-4-neon-high"')
+    expect(allCode(wrapper)).toContain('"ANTHROPIC_DEFAULT_OPUS_MODEL": "gemini-4-carbon-high"')
     expect(allCode(wrapper)).not.toContain('https://gateway.example.test/v1/antigravity')
 
-    // CC Switch OS tab points to /antigravity
+    // CC Switch OS tab points to /antigravity and renders one-click Gemini 4 + Claude 5.5 deep links
     await findButton(wrapper, 'keys.useKeyModal.cliTabs.ccSwitch')!.trigger('click')
     await nextTick()
     expect(codeBlocks(wrapper)).toContain('https://gateway.example.test/antigravity')
+    const gemini4Link = wrapper.find('[data-testid="ccswitch-import-gemini4"]')
+    expect(gemini4Link.exists()).toBe(true)
+    expect(gemini4Link.attributes('href')).toContain('ccswitch://v1/import?')
+    expect(gemini4Link.attributes('href')).toContain('model=gemini-4-neon-high')
+    expect(gemini4Link.attributes('href')).toContain('opusModel=gemini-4-carbon-high')
 
     // Claude Desktop tab points to /antigravity
     await findButton(wrapper, 'keys.useKeyModal.cliTabs.claudeDesktop')!.trigger('click')
     await nextTick()
     expect(codeBlocks(wrapper)).toContain('https://gateway.example.test/antigravity')
 
-    // Gemini CLI tab explains no-/v1beta (for CLI) vs /antigravity/v1beta (for SDK/REST) and uses gemini-3.1-pro
+    // Gemini CLI tab explains no-/v1beta (for CLI) vs /antigravity/v1beta (for SDK/REST) and uses gemini-4-neon-high
     await findButton(wrapper, 'keys.useKeyModal.cliTabs.geminiCli')!.trigger('click')
     await nextTick()
     expect(wrapper.text()).toContain('keys.useKeyModal.antigravity.geminiSteps.cliNoV1beta')
     expect(wrapper.text()).toContain('keys.useKeyModal.antigravity.geminiSteps.sdkWithV1beta')
-    expect(allCode(wrapper)).toContain('GEMINI_MODEL="gemini-3.1-pro"')
+    expect(allCode(wrapper)).toContain('GEMINI_MODEL="gemini-4-neon-high"')
     expect(codeBlocks(wrapper)).toContain('https://gateway.example.test/antigravity/v1beta')
     expect(allCode(wrapper)).not.toContain('https://gateway.example.test/v1/antigravity')
 

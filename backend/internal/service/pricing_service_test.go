@@ -870,6 +870,17 @@ func TestDefaultPricingIncludesGemini4HydrogenRates(t *testing.T) {
 	require.Zero(t, pricing.LongContextInputTokenThreshold)
 	require.Zero(t, pricing.CacheStorageCostPerTokenPerHour)
 	require.Contains(t, pricingSvc.ListModelNamesForPlatform(domain.PlatformSpec{LiteLLMProvider: "gemini"}), "gemini-4-hydrogen")
+	for _, alias := range []string{"gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-tiered-xhigh", "gemini-4-hydrogen-sonar"} {
+		require.NotNil(t, pricingSvc.GetModelPricing(alias), "expected pricing for %s", alias)
+		require.InDelta(t, 1.5e-6, pricingSvc.GetModelPricing(alias).InputCostPerToken, 1e-15)
+	}
+	for _, neonModel := range []string{"gemini-4-neon", "gemini-4-neon-high", "gemini-4-neon-xhigh"} {
+		neonPricing := pricingSvc.GetModelPricing(neonModel)
+		require.NotNil(t, neonPricing, "expected pricing for %s", neonModel)
+		require.InDelta(t, 3e-6, neonPricing.InputCostPerToken, 1e-15)
+		require.InDelta(t, 15e-6, neonPricing.OutputCostPerToken, 1e-15)
+		require.InDelta(t, 0.15e-6, neonPricing.CacheReadInputTokenCost, 1e-15)
+	}
 }
 
 func TestDefaultPricingIncludesGrok47FastRates(t *testing.T) {

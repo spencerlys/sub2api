@@ -770,9 +770,10 @@ func isAntigravityOpusHighTierModel(model string) bool {
 		strings.HasPrefix(lower, "claude-opus-4-8")
 }
 
-// carbonThinkingConfig preserves the upstream default when no effort is specified.
+// gemini4ThinkingConfig preserves the upstream default when no effort is specified.
+// Gemini 4 Carbon supports low/medium/high; Neon and Hydrogen also support xhigh.
 // https://aistudio.google.com/docs/whats-new-gemini-4-carbon
-func carbonThinkingConfig(req *ClaudeRequest, bareModel bool) *GeminiThinkingConfig {
+func gemini4ThinkingConfig(req *ClaudeRequest, bareModel bool, allowXHigh bool) *GeminiThinkingConfig {
 	cfg := &GeminiThinkingConfig{}
 	if req.Thinking != nil {
 		cfg.IncludeThoughts = req.Thinking.Type == "enabled" || req.Thinking.Type == "adaptive"
@@ -784,8 +785,14 @@ func carbonThinkingConfig(req *ClaudeRequest, bareModel bool) *GeminiThinkingCon
 				cfg.ThinkingLevel = "low"
 			case "medium":
 				cfg.ThinkingLevel = "medium"
-			case "high", "xhigh", "max":
+			case "high":
 				cfg.ThinkingLevel = "high"
+			case "xhigh", "max":
+				if allowXHigh {
+					cfg.ThinkingLevel = "xhigh"
+				} else {
+					cfg.ThinkingLevel = "high"
+				}
 			}
 		}
 		if req.Thinking != nil {
@@ -809,6 +816,21 @@ func carbonThinkingConfig(req *ClaudeRequest, bareModel bool) *GeminiThinkingCon
 	return cfg
 }
 
+func isGemini4ThinkingLevelModel(normalizedModel string) (matched bool, bare bool, allowXHigh bool) {
+	switch {
+	case normalizedModel == "gemini-4-carbon":
+		return true, true, false
+	case strings.HasPrefix(normalizedModel, "gemini-4-carbon-"):
+		return true, false, false
+	case normalizedModel == "gemini-4-neon" || normalizedModel == "gemini-4-hydrogen":
+		return true, true, true
+	case strings.HasPrefix(normalizedModel, "gemini-4-neon-") || strings.HasPrefix(normalizedModel, "gemini-4-hydrogen-"):
+		return true, false, true
+	default:
+		return false, false, false
+	}
+}
+
 func buildGenerationConfig(req *ClaudeRequest) *GeminiGenerationConfig {
 	maxLimit := maxOutputTokensLimit(req.Model)
 	config := &GeminiGenerationConfig{
@@ -825,16 +847,16 @@ func buildGenerationConfig(req *ClaudeRequest) *GeminiGenerationConfig {
 		config.MaxOutputTokens = req.MaxTokens
 	}
 
-	// Carbon accepts thinking levels rather than token budgets. Tiered IDs, when
-	// supplied by the account catalog, already select the level upstream.
-	carbonModel := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(req.Model)), "models/")
-	isCarbon := carbonModel == "gemini-4-carbon" || carbonModel == "gemini-4-carbon-low" || carbonModel == "gemini-4-carbon-medium" || carbonModel == "gemini-4-carbon-high"
-	if isCarbon {
-		config.ThinkingConfig = carbonThinkingConfig(req, carbonModel == "gemini-4-carbon")
+	// Gemini 4 (Carbon / Neon / Hydrogen) accepts thinking levels rather than token budgets.
+	// Tiered IDs, when supplied by the account catalog, already select the level upstream.
+	normalizedModel := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(req.Model)), "models/")
+	isGemini4Level, bareGemini4, allowXHigh := isGemini4ThinkingLevelModel(normalizedModel)
+	if isGemini4Level {
+		config.ThinkingConfig = gemini4ThinkingConfig(req, bareGemini4, allowXHigh)
 	}
 
 	// Thinking 配置
-	if !isCarbon && req.Thinking != nil && (req.Thinking.Type == "enabled" || req.Thinking.Type == "adaptive") {
+	if !isGemini4Level && req.Thinking != nil && (req.Thinking.Type == "enabled" || req.Thinking.Type == "adaptive") {
 		config.ThinkingConfig = &GeminiThinkingConfig{
 			IncludeThoughts: true,
 		}

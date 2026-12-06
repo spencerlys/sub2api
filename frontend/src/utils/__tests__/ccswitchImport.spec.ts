@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ANTIGRAVITY_CC_SWITCH_CLAUDE55_MODELS,
+  ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS,
   CC_SWITCH_USAGE_SCRIPT,
   GROK_CC_SWITCH_MODEL,
   OPENAI_CC_SWITCH_CODEX_MODEL,
@@ -128,6 +130,45 @@ describe('ccswitchImport utils', () => {
     expect(params.get('endpoint')).toBe(`${baseInput.baseUrl}/antigravity`)
     expect(params.has('model')).toBe(false)
     expect(params.has('config')).toBe(false)
+  })
+
+  it('populates full Gemini 4 model slots and strips trailing /v1 for Antigravity Claude Code Gemini 4 preset', () => {
+    const params = paramsFromDeeplink(
+      buildCcSwitchImportDeeplink({
+        ...baseInput,
+        baseUrl: 'https://api.example.com/v1/',
+        platform: 'antigravity',
+        clientType: 'claude',
+        preset: 'gemini4'
+      })
+    )
+
+    expect(params.get('app')).toBe('claude')
+    expect(params.get('name')).toBe('Sub2API (Gemini 4)')
+    expect(params.get('endpoint')).toBe('https://api.example.com/antigravity')
+    expect(params.get('model')).toBe(ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS.model)
+    expect(params.get('opusModel')).toBe(ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS.opusModel)
+    expect(params.get('sonnetModel')).toBe(ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS.sonnetModel)
+    expect(params.get('haikuModel')).toBe(ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS.haikuModel)
+  })
+
+  it('populates Claude 5.5 model slots for Antigravity Claude Code Claude 5.5 preset', () => {
+    const params = paramsFromDeeplink(
+      buildCcSwitchImportDeeplink({
+        ...baseInput,
+        platform: 'antigravity',
+        clientType: 'claude',
+        preset: 'claude55'
+      })
+    )
+
+    expect(params.get('app')).toBe('claude')
+    expect(params.get('name')).toBe('Sub2API (Claude 5.5)')
+    expect(params.get('endpoint')).toBe('https://api.example.com/antigravity')
+    expect(params.get('model')).toBe(ANTIGRAVITY_CC_SWITCH_CLAUDE55_MODELS.model)
+    expect(params.get('opusModel')).toBe(ANTIGRAVITY_CC_SWITCH_CLAUDE55_MODELS.opusModel)
+    expect(params.get('sonnetModel')).toBe(ANTIGRAVITY_CC_SWITCH_CLAUDE55_MODELS.sonnetModel)
+    expect(params.get('haikuModel')).toBe(ANTIGRAVITY_CC_SWITCH_CLAUDE55_MODELS.haikuModel)
   })
 })
 

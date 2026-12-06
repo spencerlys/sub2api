@@ -112,7 +112,7 @@ const AntigravityGemini31ProAgentModel = "gemini-pro-agent"
 // 当账号未配置 model_mapping 时使用此默认值
 // 与前端 useModelWhitelist.ts 中的 antigravityDefaultMappings 保持一致
 var DefaultAntigravityModelMapping = map[string]string{
-	// Claude 白名单
+	// Claude 白名单（5.5 主力 + 4.x/Haiku 自动升级兼容）
 	"claude-fable-5-1":           "claude-fable-5-1",         // 官方模型
 	"claude-fable-5":             "claude-fable-5",           // 官方模型
 	"claude-opus-5-5":            "claude-opus-5-5-high",     // 简称映射
@@ -123,20 +123,23 @@ var DefaultAntigravityModelMapping = map[string]string{
 	"claude-sonnet-5-5-high":     "claude-sonnet-5-5-high",   // 官方模型
 	"claude-sonnet-5-5-medium":   "claude-sonnet-5-5-medium", // 官方模型
 	"claude-sonnet-5-5-low":      "claude-sonnet-5-5-low",    // 官方模型
-	"claude-opus-4-8":            "claude-opus-4-8",          // 官方模型
-	"claude-opus-4-7":            "claude-opus-4-7",          // 官方模型
-	"claude-opus-4-6-thinking":   "claude-opus-4-6-thinking", // 官方模型
-	"claude-opus-4-6":            "claude-opus-4-6-thinking", // 简称映射
-	"claude-opus-4-5-thinking":   "claude-opus-4-6-thinking", // 迁移旧模型
-	"claude-sonnet-4-6":          "claude-sonnet-4-6",
-	"claude-sonnet-4-5":          "claude-sonnet-4-5", // 显式 canonical 选择透传
-	"claude-sonnet-4-5-thinking": "claude-sonnet-4-6", // 迁移旧兼容别名
+	"claude-haiku-5-5":           "claude-sonnet-5-5-low",    // Haiku 5.5 → Sonnet 5.5 Low
+	"claude-opus-5":              "claude-opus-5-5-high",     // 迁移至 Opus 5.5
+	"claude-sonnet-5":            "claude-sonnet-5-5-high",   // 迁移至 Sonnet 5.5
+	"claude-opus-4-8":            "claude-opus-5-5-high",     // 迁移已下线旧模型
+	"claude-opus-4-7":            "claude-opus-5-5-high",     // 迁移已下线旧模型
+	"claude-opus-4-6-thinking":   "claude-opus-5-5-high",     // 迁移已下线旧模型
+	"claude-opus-4-6":            "claude-opus-5-5-high",     // 迁移已下线旧模型
+	"claude-opus-4-5-thinking":   "claude-opus-5-5-high",     // 迁移已下线旧模型
+	"claude-sonnet-4-6":          "claude-sonnet-5-5-high",   // 迁移已下线旧模型
+	"claude-sonnet-4-5":          "claude-sonnet-4-5",        // 显式 canonical 选择透传
+	"claude-sonnet-4-5-thinking": "claude-sonnet-5-5-high",   // 迁移旧兼容别名
 	// Claude 详细版本 ID 映射
-	"claude-opus-4-5-20251101":   "claude-opus-4-6-thinking", // 迁移旧模型
-	"claude-sonnet-4-5-20250929": "claude-sonnet-4-6",        // 迁移旧模型
-	// Claude Haiku → Sonnet（无 Haiku 支持）
-	"claude-haiku-4-5":          "claude-sonnet-4-6",
-	"claude-haiku-4-5-20251001": "claude-sonnet-4-6",
+	"claude-opus-4-5-20251101":   "claude-opus-5-5-high",   // 迁移已下线旧模型
+	"claude-sonnet-4-5-20250929": "claude-sonnet-5-5-high", // 迁移已下线旧模型
+	// Claude Haiku → Sonnet 5.5 Low（Antigravity 无独立 Haiku 模型）
+	"claude-haiku-4-5":          "claude-sonnet-5-5-low",
+	"claude-haiku-4-5-20251001": "claude-sonnet-5-5-low",
 	// Gemini 2.5 白名单
 	"gemini-2.5-flash":               "gemini-2.5-flash",
 	"gemini-2.5-flash-image":         "gemini-2.5-flash-image",
@@ -151,7 +154,10 @@ var DefaultAntigravityModelMapping = map[string]string{
 	// Gemini 3 preview 映射
 	"gemini-3-flash-preview": "gemini-3-flash",
 	"gemini-3-pro-preview":   "gemini-3-pro-high",
-	// Gemini 3.1 白名单
+	// Gemini 3.1 / 3.5 Flash-Lite 白名单
+	"gemini-3.1-flash-lite": "gemini-3.1-flash-lite",
+	"gemini-3.5-flash-lite": "gemini-3.5-flash-lite",
+	// Gemini 3.1 Pro 白名单
 	AntigravityGemini31ProAgentModel: AntigravityGemini31ProAgentModel,
 	"gemini-3.1-pro":                 AntigravityGemini31ProAgentModel,
 	"gemini-3.1-pro-high":            AntigravityGemini31ProAgentModel,
@@ -180,13 +186,28 @@ var DefaultAntigravityModelMapping = map[string]string{
 	"gemini-3.8-flash-low":    "gemini-3.8-flash-low",
 	"gemini-3.8-flash-medium": "gemini-3.8-flash-medium",
 	"gemini-3.8-flash-tiered": "gemini-3.8-flash-tiered",
-	// Gemini 4 models
-	// Carbon uses the published model ID; do not infer Argon-style tier aliases.
-	"gemini-4-carbon":       "gemini-4-carbon",
-	"gemini-4-argon":        "gemini-4-argon-high",
-	"gemini-4-argon-high":   "gemini-4-argon-high",
-	"gemini-4-argon-low":    "gemini-4-argon-low",
-	"gemini-4-argon-medium": "gemini-4-argon-medium",
+	// Gemini 4 全系列模型（Carbon / Neon / Hydrogen / Argon）
+	"gemini-4-carbon":                "gemini-4-carbon",
+	"gemini-4-carbon-low":            "gemini-4-carbon-low",
+	"gemini-4-carbon-medium":         "gemini-4-carbon-medium",
+	"gemini-4-carbon-high":           "gemini-4-carbon-high",
+	"gemini-4-neon":                  "gemini-4-neon",
+	"gemini-4-neon-low":              "gemini-4-neon-low",
+	"gemini-4-neon-medium":           "gemini-4-neon-medium",
+	"gemini-4-neon-high":             "gemini-4-neon-high",
+	"gemini-4-neon-xhigh":            "gemini-4-neon-xhigh",
+	"gemini-4-hydrogen":              "gemini-4-hydrogen",
+	"gemini-4-hydrogen-low":          "gemini-4-hydrogen-low",
+	"gemini-4-hydrogen-medium":       "gemini-4-hydrogen-medium",
+	"gemini-4-hydrogen-high":         "gemini-4-hydrogen-high",
+	"gemini-4-hydrogen-xhigh":        "gemini-4-hydrogen-xhigh",
+	"gemini-4-hydrogen-tiered-high":  "gemini-4-hydrogen-tiered-high",
+	"gemini-4-hydrogen-tiered-xhigh": "gemini-4-hydrogen-tiered-xhigh",
+	"gemini-4-hydrogen-sonar":        "gemini-4-hydrogen-sonar",
+	"gemini-4-argon":                 "gemini-4-argon-high",
+	"gemini-4-argon-high":            "gemini-4-argon-high",
+	"gemini-4-argon-low":             "gemini-4-argon-low",
+	"gemini-4-argon-medium":          "gemini-4-argon-medium",
 	// Gemini 3 image 兼容映射（向 3.1 image 迁移）
 	"gemini-3-pro-image":         "gemini-3.1-flash-image",
 	"gemini-3-pro-image-preview": "gemini-3.1-flash-image",

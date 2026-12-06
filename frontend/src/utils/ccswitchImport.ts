@@ -5,17 +5,37 @@ export const OPENAI_CC_SWITCH_CODEX_MODEL = 'gpt-6.1-sol'
 export const GROK_CC_SWITCH_MODEL = 'grok-4.5'
 
 export type CcSwitchClientType = 'claude' | 'gemini'
+export type CcSwitchAntigravityPreset = 'gemini4' | 'claude55'
+
+export const ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS = {
+  model: 'gemini-4-neon-high',
+  opusModel: 'gemini-4-carbon-high',
+  sonnetModel: 'gemini-4-neon-high',
+  haikuModel: 'gemini-4-hydrogen-low'
+} as const
+
+export const ANTIGRAVITY_CC_SWITCH_CLAUDE55_MODELS = {
+  model: 'claude-sonnet-5-5-high',
+  opusModel: 'claude-opus-5-5-high',
+  sonnetModel: 'claude-sonnet-5-5-high',
+  haikuModel: 'claude-sonnet-5-5-low'
+} as const
 
 export interface CcSwitchImportConfig {
   app: string
   endpoint: string
   model?: string
+  haikuModel?: string
+  sonnetModel?: string
+  opusModel?: string
+  nameSuffix?: string
 }
 
 export interface CcSwitchImportDeeplinkInput {
   baseUrl: string
   platform?: GroupPlatform | null
   clientType: CcSwitchClientType
+  preset?: CcSwitchAntigravityPreset
   providerName: string
   apiKey: string
   usageScript: string
@@ -58,14 +78,43 @@ function withoutTrailingSlashes(baseUrl: string): string {
 export function resolveCcSwitchImportConfig(
   platform: GroupPlatform | undefined | null,
   clientType: CcSwitchClientType,
-  baseUrl: string
+  baseUrl: string,
+  preset?: CcSwitchAntigravityPreset
 ): CcSwitchImportConfig {
   switch (platform || 'anthropic') {
-    case 'antigravity':
-      return {
-        app: clientType === 'gemini' ? 'gemini' : 'claude',
-        endpoint: `${baseUrl.replace(/\/+$/, '')}/antigravity`
+    case 'antigravity': {
+      const normalizedRoot = baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '')
+      const endpoint = `${normalizedRoot}/antigravity`
+      if (clientType === 'gemini') {
+        return {
+          app: 'gemini',
+          endpoint,
+          ...(preset === 'gemini4'
+            ? { model: ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS.model, nameSuffix: 'Gemini 4' }
+            : {})
+        }
       }
+      if (preset === 'gemini4') {
+        return {
+          app: 'claude',
+          endpoint,
+          ...ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS,
+          nameSuffix: 'Gemini 4'
+        }
+      }
+      if (preset === 'claude55') {
+        return {
+          app: 'claude',
+          endpoint,
+          ...ANTIGRAVITY_CC_SWITCH_CLAUDE55_MODELS,
+          nameSuffix: 'Claude 5.5'
+        }
+      }
+      return {
+        app: 'claude',
+        endpoint
+      }
+    }
     case 'openai':
       return {
         app: 'codex',
@@ -94,11 +143,14 @@ export function resolveCcSwitchImportConfig(
 }
 
 export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput): string {
-  const config = resolveCcSwitchImportConfig(input.platform, input.clientType, input.baseUrl)
+  const config = resolveCcSwitchImportConfig(input.platform, input.clientType, input.baseUrl, input.preset)
+  const displayProviderName = config.nameSuffix
+    ? `${input.providerName} (${config.nameSuffix})`
+    : input.providerName
   const entries: [string, string][] = [
     ['resource', 'provider'],
     ['app', config.app],
-    ['name', input.providerName],
+    ['name', displayProviderName],
     ['homepage', input.baseUrl],
     ['endpoint', config.endpoint],
     ['apiKey', input.apiKey],
@@ -110,6 +162,15 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
 
   if (config.model) {
     entries.splice(2, 0, ['model', config.model])
+  }
+  if (config.haikuModel) {
+    entries.push(['haikuModel', config.haikuModel])
+  }
+  if (config.sonnetModel) {
+    entries.push(['sonnetModel', config.sonnetModel])
+  }
+  if (config.opusModel) {
+    entries.push(['opusModel', config.opusModel])
   }
 
   if (config.app === 'codex') {

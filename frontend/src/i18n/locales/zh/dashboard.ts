@@ -195,29 +195,39 @@ export default {
         note: 'System One 不支持流式请求，也不兼容 Chat Completions、Responses、Claude Code 或 Codex 客户端。'
       },
       antigravity: {
-        description: '为 Antigravity 分组配置 API 访问。请根据您使用的客户端选择对应的配置方式。',
+        description: '为 Antigravity 分组配置 API 访问。支持在 Claude Code / CC Switch 中直接使用 Gemini 4 全系列（Carbon / Neon / Hydrogen）与 Claude 5.5 模型。',
         claudeCode: 'Claude Code',
         geminiCli: 'Gemini CLI',
-        modelComment: '可选：gemini-3-flash / gemini-2.5-pro / gemini-3.1-flash-image',
+        modelComment: '可选：gemini-4-carbon-high / gemini-4-neon-xhigh / gemini-4-hydrogen-high / gemini-3.1-flash-image',
         claudeNote:
-          '这些环境变量将在当前终端会话中生效。如需永久配置，请将其添加到 ~/.bashrc、~/.zshrc 或相应的配置文件中。',
+          '在 Claude Code 内可随时输入 /model gemini-4-neon-high（或 gemini-4-carbon-high / gemini-4-neon-xhigh / gemini-4-hydrogen-high）切换 Gemini 4 全系模型；或直接使用下方 Gemini 4 全系列 settings.json 预设永久生效。',
+        gemini4SettingsTitle: '~/.claude/settings.json（Gemini 4 全家桶预设 · 推荐）',
+        gemini4SettingsHint: '将 Claude Code 主模型设为 Gemini 4 Neon High、Opus/Plan 设为 Carbon High、Haiku 快速子代理设为 Hydrogen Low；会话内仍可用 /model 切任意型号。',
+        ccSwitchModelsTitle: 'Gemini 4 全系列模型 ID（可在 CC Switch「获取模型列表」或 Claude Code /model 中选用）',
+        ccSwitchModelsHint: '一键导入已自动填好四槽位；手动配置时也可点击 CC Switch 的「获取模型列表」直接下拉选择。',
+        ccSwitchQuickImport: {
+          title: '一键导入到 CC Switch（自动配好地址 + 槽位模型 + 余额查询）',
+          description: '点击下方按钮即可自动唤起 CC Switch 并填入 /antigravity 专用地址与推荐模型槽位，无需手动填写：',
+          gemini4Btn: '一键导入：Claude Code · Gemini 4 全家桶（推荐）',
+          claude55Btn: '一键导入：Claude Code · Claude 5.5 组合'
+        },
         geminiNote:
           '注意区分路径：Gemini CLI 会自动拼接 /v1beta，因此上方 GOOGLE_GEMINI_BASE_URL 不要加 /v1beta；若使用 Google SDK / REST 直调，请使用下方的 /antigravity/v1beta 地址。',
         v1betaTitle: 'Google GenAI SDK / 第三方 Gemini 原生客户端（需带 /v1beta）',
         v1betaHint: '生图（gemini-3.1-flash-image）或 REST 直调请拼在此路径后；与 /v1beta 相比，/antigravity/v1beta 额外锁定只走 Antigravity 节点防串台。',
         geminiSteps: {
           cliNoV1beta: '终端 Gemini CLI：使用下方第一段命令，地址末尾【不要】加 /v1beta（CLI 内部会自动拼接 /v1beta/models/...，多加会报 404）。',
-          sdkWithV1beta: 'Google GenAI SDK / Cherry Studio（Gemini 模式）/ 原生生图 REST：使用下方第二个带 /v1beta 的专用地址（支持 gemini-3.1-pro 与 gemini-3.1-flash-image）。'
+          sdkWithV1beta: 'Google GenAI SDK / Cherry Studio（Gemini 模式）/ 原生生图 REST：使用下方第二个带 /v1beta 的专用地址（支持 Gemini 4 全系列与 gemini-3.1-flash-image）。'
         },
         ideWorkaround: {
           description: '关于 Google Antigravity 原生客户端限制，以及在 Antigravity IDE / Cursor / Cherry Studio 中使用此密钥的方法。',
           openaiUrlTitle: '方案一：OpenAI 兼容 Base URL（Cursor / Cherry Studio / Cline 通用，带 /v1）',
           anthropicUrlTitle: '方案二：Anthropic 兼容 Base URL（Cline / Roo Code 选 Anthropic 模式，不带 /v1）',
-          modelHint: '常用模型：claude-sonnet-4-6、claude-opus-4-6、claude-sonnet-5-5、gemini-3.1-pro、gemini-3-flash',
+          modelHint: '常用模型：gemini-4-neon-high、gemini-4-neon-xhigh、gemini-4-carbon-high、gemini-4-hydrogen-high、claude-sonnet-5-5-high、claude-opus-5-5-high',
           steps: {
             unsupported: 'Google 官方 Antigravity 原生客户端（自带 Agent 面板、桌面端与 agy CLI）强制绑定 Google OAuth 登录，官方不支持填入第三方 API Key（BYOK）或自定义 Base URL。',
             workaround: '变通方法：Antigravity IDE 基于 VS Code，可在其左侧扩展市场安装 Cline、Roo Code 或 Continue 插件（或直接在 Cursor / Cherry Studio 中配置）来接入本密钥。',
-            openaiMode: '方案一（推荐通用）：在插件或 Cursor / Cherry Studio 中选择“OpenAI Compatible”，Base URL 填下方带 /v1 的地址，即可同时调用 Claude 与 Gemini 全系模型。',
+            openaiMode: '方案一（推荐通用）：在插件或 Cursor / Cherry Studio 中选择“OpenAI Compatible”，Base URL 填下方带 /v1 的地址，即可同时调用 Gemini 4 与 Claude 5.5 全系模型。',
             anthropicMode: '方案二（原生思维链）：在 Cline / Roo Code 中选择“Anthropic”提供商，Base URL 填下方带 /antigravity 的地址（末尾不加 /v1）。'
           }
         }
@@ -365,12 +375,15 @@ export default {
     ccSwitchNotInstalled:
       'CC-Switch 未安装或协议处理程序未注册。请先安装 CC-Switch 或手动复制 API 密钥。',
     ccsClientSelect: {
-      title: '选择客户端',
-      description: '请选择您要导入到 CC-Switch 的客户端类型：',
-      claudeCode: 'Claude Code',
-      claudeCodeDesc: '导入为 Claude Code 配置',
-      geminiCli: 'Gemini CLI',
-      geminiCliDesc: '导入为 Gemini CLI 配置'
+      title: '选择导入预设（CC Switch）',
+      description: '请选择要导入到 CC Switch 的客户端与模型预设（导入后仍可在 CC Switch 内随时拉取或切换全部模型）：',
+      recommendedBadge: '推荐 · Gemini 4',
+      claudeGemini4: 'Claude Code · Gemini 4 全家桶',
+      claudeGemini4Desc: '主模型 Neon High · Opus 设 Carbon High · 快速槽位设 Hydrogen Low',
+      claudeCode: 'Claude Code · Claude 5.5',
+      claudeCodeDesc: '主模型 Sonnet 5.5 High · Opus 5.5 High · 快速槽位 Sonnet 5.5 Low',
+      geminiCli: 'Gemini CLI · Gemini 4',
+      geminiCliDesc: '导入至 Gemini CLI（默认 gemini-4-neon-high）'
     },
     // 配额和有效期
     quotaLimit: '额度限制',

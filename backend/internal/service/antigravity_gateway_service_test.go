@@ -592,7 +592,7 @@ func TestAntigravityGatewayService_Forward_ModelRateLimitTriggersFailover(t *tes
 		},
 		Extra: map[string]any{
 			modelRateLimitsKey: map[string]any{
-				"claude-opus-4-6-thinking": map[string]any{
+				"claude-opus-5-5-high": map[string]any{
 					"rate_limit_reset_at": futureResetAt,
 				},
 			},
@@ -704,7 +704,7 @@ func TestAntigravityGatewayService_Forward_StickySessionForceCacheBilling(t *tes
 		},
 		Extra: map[string]any{
 			modelRateLimitsKey: map[string]any{
-				"claude-opus-4-6-thinking": map[string]any{
+				"claude-opus-5-5-high": map[string]any{
 					"rate_limit_reset_at": futureResetAt,
 				},
 			},

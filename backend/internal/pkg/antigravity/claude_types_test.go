@@ -96,6 +96,11 @@ func TestIsGeminiReasoningModel_IncludesProAgent(t *testing.T) {
 	if !IsGeminiReasoningModel("gemini-4-argon-high") {
 		t.Fatal("expected gemini-4-argon-high to be recognized as a Gemini reasoning model")
 	}
+	for _, id := range []string{"gemini-4-neon", "gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-4-hydrogen", "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-sonar", "gemini-4-carbon-high"} {
+		if !IsGeminiReasoningModel(id) {
+			t.Fatalf("expected %s to be recognized as a Gemini reasoning model", id)
+		}
+	}
 	if IsGeminiReasoningModel("gemini-2.5-flash") {
 		t.Fatal("did not expect gemini-2.5-flash to be recognized as a Gemini reasoning model")
 	}

@@ -215,4 +215,22 @@ func TestGetMappedModelResolvesBareGeminiModelForAllEntrypoints(t *testing.T) {
 	t.Run("unsupported model still reports unsupported", func(t *testing.T) {
 		require.Empty(t, svc.getMappedModel(account, "gemini-9.9-flash"))
 	})
+
+	t.Run("gemini-4-neon bare model resolves effort xhigh and falls back cleanly", func(t *testing.T) {
+		ag4 := newAntigravityAccountWithMapping(map[string]string{
+			"gemini-4-neon":        "gemini-4-neon",
+			"gemini-4-neon-low":    "gemini-4-neon-low",
+			"gemini-4-neon-medium": "gemini-4-neon-medium",
+			"gemini-4-neon-high":   "gemini-4-neon-high",
+			"gemini-4-neon-xhigh":  "gemini-4-neon-xhigh",
+			"gemini-4-carbon":      "gemini-4-carbon",
+			"gemini-4-carbon-high": "gemini-4-carbon-high",
+		})
+		require.Equal(t, "xhigh", geminiThinkingLevelFromClaudeBody([]byte(`{"output_config":{"effort":"max"}}`), nil))
+		require.Equal(t, "xhigh", geminiThinkingLevelFromClaudeBody([]byte(`{"output_config":{"effort":"xhigh"}}`), nil))
+		require.Equal(t, "gemini-4-neon-xhigh", svc.getMappedModelForThinkingLevel(ag4, "gemini-4-neon", "xhigh"))
+		require.Equal(t, "gemini-4-neon-high", svc.getMappedModelForThinkingLevel(ag4, "gemini-4-neon", "high"))
+		// Carbon has no -xhigh variant, so preferred=xhigh degrades to -high.
+		require.Equal(t, "gemini-4-carbon-high", svc.getMappedModelForThinkingLevel(ag4, "gemini-4-carbon", "xhigh"))
+	})
 }

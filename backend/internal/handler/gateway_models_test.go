@@ -1661,6 +1661,69 @@ func TestGatewayModels_GeminiGroupUsesAntigravityDefaultMappingWhenUnset(t *test
 	require.NotContains(t, ids, "gemini-2.0-flash")
 }
 
+func TestAntigravityModels_UsesAccountLiveMappingsAndSingleModelLookup(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	groupID := int64(60)
+	h := newGatewayModelsHandlerForTest(
+		&gatewayModelsAccountRepoStub{
+			byGroup: map[int64][]service.Account{
+				groupID: {
+					{
+						ID:       72,
+						Platform: service.PlatformAntigravity,
+						Credentials: map[string]any{
+							"model_mapping": map[string]any{
+								"gemini-4-neon-high":      "gemini-4-neon-high",
+								"gemini-4-neon-xhigh":     "gemini-4-neon-xhigh",
+								"gemini-4-hydrogen-xhigh": "gemini-4-hydrogen-xhigh",
+								"gemini-4-carbon-high":    "gemini-4-carbon-high",
+								"claude-sonnet-5-5-high":  "claude-sonnet-5-5-high",
+								"custom-ag-preview":       "gemini-4-neon-high",
+								"claude-*":                "claude-sonnet-5-5-high",
+							},
+						},
+					},
+				},
+			},
+		},
+	)
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodGet, "/antigravity/v1/models", nil)
+	c.Set(string(middleware2.ContextKeyAPIKey), &service.APIKey{
+		Group: &service.Group{ID: groupID, Platform: service.PlatformAntigravity},
+	})
+
+	h.AntigravityModels(c)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var got gatewayModelsResponseForTest
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	ids := modelIDsForTest(got.Data)
+	require.Contains(t, ids, "gemini-4-neon-high")
+	require.Contains(t, ids, "gemini-4-neon-xhigh")
+	require.Contains(t, ids, "gemini-4-hydrogen-xhigh")
+	require.Contains(t, ids, "gemini-4-carbon-high")
+	require.Contains(t, ids, "claude-sonnet-5-5-high")
+	require.Contains(t, ids, "custom-ag-preview")
+	require.NotContains(t, ids, "claude-*")
+
+	// Single model retrieval (/antigravity/v1/models/:model)
+	recSingle := httptest.NewRecorder()
+	cSingle, _ := gin.CreateTestContext(recSingle)
+	cSingle.Request = httptest.NewRequest(http.MethodGet, "/antigravity/v1/models/gemini-4-neon-high", nil)
+	cSingle.Params = gin.Params{{Key: "model", Value: "gemini-4-neon-high"}}
+	cSingle.Set(string(middleware2.ContextKeyAPIKey), &service.APIKey{
+		Group: &service.Group{ID: groupID, Platform: service.PlatformAntigravity},
+	})
+
+	h.AntigravityModels(cSingle)
+	require.Equal(t, http.StatusOK, recSingle.Code)
+	require.Contains(t, recSingle.Body.String(), `"id":"gemini-4-neon-high"`)
+}
+
 // Codex 通过 /models?client_version= 走 CodexModels，同样应看到混合调度账号的 gemini-* 映射。
 func TestGatewayModels_CodexGeminiGroupListsAntigravityGeminiMappings(t *testing.T) {
 	gin.SetMode(gin.TestMode)
