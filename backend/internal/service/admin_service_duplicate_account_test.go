@@ -201,6 +201,29 @@ func TestDuplicateAccountCopiesConfigurationAndResetsRuntimeState(t *testing.T) 
 	require.Equal(t, "remote-42", storedSource.Extra["crs_account_id"])
 }
 
+// 编辑页关闭 TLS 指纹时会删除该键，并发 0 表示不限；副本不得被新建默认值改写。
+func TestDuplicateAccountDoesNotApplyCreateDefaults(t *testing.T) {
+	ctx := context.Background()
+	repo := newDuplicateAccountRepoStub()
+	svc := &adminServiceImpl{accountRepo: repo, accountDuplicateRepo: repo}
+	source := &Account{
+		Name:        "unlimited",
+		Platform:    PlatformAnthropic,
+		Type:        AccountTypeAPIKey,
+		Credentials: map[string]any{"api_key": "secret"},
+	}
+	require.NoError(t, repo.Create(ctx, source))
+
+	duplicate, err := svc.DuplicateAccount(ctx, source.ID, "admin:1", "")
+
+	require.NoError(t, err)
+	require.NotContains(t, duplicate.Extra, "enable_tls_fingerprint")
+	require.False(t, duplicate.IsTLSFingerprintEnabled())
+	require.Zero(t, duplicate.Concurrency)
+	require.Zero(t, duplicate.Priority)
+	require.Nil(t, duplicate.LoadFactor)
+}
+
 func TestDuplicateAccountRejectsCredentialShadow(t *testing.T) {
 	ctx := context.Background()
 	repo := newDuplicateAccountRepoStub()

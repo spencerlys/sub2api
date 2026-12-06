@@ -28,8 +28,9 @@ type queuedHTTPUpstream struct {
 	tlsFlags  []bool
 }
 
-func (u *queuedHTTPUpstream) Do(_ *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
-	return nil, fmt.Errorf("unexpected Do call")
+// Do mirrors the real upstream, where Do and DoWithTLS with a nil profile are the same request.
+func (u *queuedHTTPUpstream) Do(req *http.Request, proxyURL string, accountID int64, concurrency int) (*http.Response, error) {
+	return u.DoWithTLS(req, proxyURL, accountID, concurrency, nil)
 }
 
 func (u *queuedHTTPUpstream) DoWithTLS(req *http.Request, _ string, _ int64, _ int, profile *tlsfingerprint.Profile) (*http.Response, error) {
@@ -99,6 +100,33 @@ func (r *openAIAccountTestRepo) SetError(_ context.Context, id int64, errorMsg s
 	r.setErrorID = id
 	r.setErrorMsg = errorMsg
 	return nil
+}
+
+func TestAccountTestService_OpenAIProbeFollowsAccountTLSFingerprint(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
+			ctx, _ := newTestContext()
+			upstream := &queuedHTTPUpstream{responses: []*http.Response{
+				newJSONResponse(http.StatusOK, "data: {\"type\":\"response.completed\"}\n\n"),
+			}}
+			svc := &AccountTestService{
+				accountRepo:         &openAIAccountTestRepo{},
+				httpUpstream:        upstream,
+				tlsFPProfileService: &TLSFingerprintProfileService{},
+			}
+			account := &Account{
+				ID:          88,
+				Platform:    PlatformOpenAI,
+				Type:        AccountTypeOAuth,
+				Concurrency: 1,
+				Credentials: map[string]any{"access_token": "test-token"},
+				Extra:       map[string]any{"enable_tls_fingerprint": enabled},
+			}
+
+			require.NoError(t, svc.testOpenAIAccountConnection(ctx, account, "gpt-5.4", "", ""))
+			require.Equal(t, []bool{enabled}, upstream.tlsFlags)
+		})
+	}
 }
 
 func TestAccountTestService_OpenAISuccessPersistsSnapshotFromHeaders(t *testing.T) {
