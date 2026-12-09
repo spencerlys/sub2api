@@ -1510,11 +1510,17 @@ func buildUpstreamTransportWithTLSFingerprint(settings poolSettings, proxyURL *u
 		ForceAttemptHTTP2: false,
 	}
 
-	// 根据代理类型选择合适的 TLS 指纹 Dialer
+	// 与普通 Transport 共用同一 TCP dialer（建连超时/keepalive/TCP_USER_TIMEOUT），
+	// 并显式限定 CONNECT+握手时长（TLSHandshakeTimeout 对自定义 DialTLSContext 不生效）。
+	dialOpts := []tlsfingerprint.Option{
+		tlsfingerprint.WithBaseDialer(newUpstreamDialer().DialContext),
+		tlsfingerprint.WithHandshakeTimeout(defaultUpstreamTLSHandshakeTimeout),
+	}
+	// 根据代理类型选择合适的 TLS 指纹 Dialer；任何分支都不回退到 Go 默认 TLS 指纹。
 	if proxyURL == nil {
 		// 直连：使用 TLSFingerprintDialer
 		slog.Debug("tls_fingerprint_transport_direct")
-		dialer := tlsfingerprint.NewDialer(profile, nil)
+		dialer := tlsfingerprint.NewDialer(profile, nil, dialOpts...)
 		transport.DialTLSContext = dialer.DialTLSContext
 	} else {
 		scheme := strings.ToLower(proxyURL.Scheme)
@@ -1522,23 +1528,16 @@ func buildUpstreamTransportWithTLSFingerprint(settings poolSettings, proxyURL *u
 		case "socks5", "socks5h":
 			// SOCKS5 代理：使用 SOCKS5ProxyDialer
 			slog.Debug("tls_fingerprint_transport_socks5", "proxy", proxyURL.Host)
-			socks5Dialer := tlsfingerprint.NewSOCKS5ProxyDialer(profile, proxyURL)
+			socks5Dialer := tlsfingerprint.NewSOCKS5ProxyDialer(profile, proxyURL, dialOpts...)
 			transport.DialTLSContext = socks5Dialer.DialTLSContext
-		case "https":
-			// The fingerprint dialer emits a plaintext CONNECT preface and cannot
-			// establish TLS to an HTTPS proxy. Keep proxy routing via net/http.
-			return buildUpstreamTransport(settings, proxyURL, upstreamProtocolModeDefault)
-		case "http":
-			// HTTP/HTTPS 代理：使用 HTTPProxyDialer（CONNECT 隧道）
-			slog.Debug("tls_fingerprint_transport_http_connect", "proxy", proxyURL.Host)
-			httpDialer := tlsfingerprint.NewHTTPProxyDialer(profile, proxyURL)
+		case "http", "https":
+			// HTTP/HTTPS 代理：CONNECT 隧道（https 代理先与代理建立 TLS），再做指纹握手
+			slog.Debug("tls_fingerprint_transport_http_connect", "proxy", proxyURL.Host, "scheme", scheme)
+			httpDialer := tlsfingerprint.NewHTTPProxyDialer(profile, proxyURL, dialOpts...)
 			transport.DialTLSContext = httpDialer.DialTLSContext
 		default:
-			// 未知代理类型，回退到普通代理配置（无 TLS 指纹）
-			slog.Debug("tls_fingerprint_transport_unknown_scheme_fallback", "scheme", scheme)
-			if err := proxyutil.ConfigureTransportProxy(transport, proxyURL); err != nil {
-				return nil, err
-			}
+			// 不静默回退到 Go 默认 TLS 指纹（会在指纹账号上暴露 Go 栈）
+			return nil, fmt.Errorf("tls fingerprint: unsupported proxy scheme %q", scheme)
 		}
 	}
 

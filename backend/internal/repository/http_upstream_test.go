@@ -96,17 +96,23 @@ func TestHTTPUpstreamDoWithTLSPlainHTTPUsesConfiguredSOCKSProxy(t *testing.T) {
 	require.Equal(t, int64(1), upstreamCalls.Load())
 }
 
-func TestTLSFingerprintHTTPSProxyFallsBackWithoutBypassingProxy(t *testing.T) {
-	proxyURL, err := url.Parse("https://user:pass@proxy.example:8443")
-	require.NoError(t, err)
-	transport, err := buildUpstreamTransportWithTLSFingerprint(poolSettings{}, proxyURL, &tlsfingerprint.Profile{Name: "test"})
-	require.NoError(t, err)
-	require.NotNil(t, transport.Proxy)
-	require.Nil(t, transport.DialTLSContext)
-	req := &http.Request{URL: &url.URL{Scheme: "https", Host: "upstream.example"}}
-	resolved, err := transport.Proxy(req)
-	require.NoError(t, err)
-	require.Equal(t, "https://user:pass@proxy.example:8443", resolved.String())
+func TestTLSFingerprintTransportNeverFallsBackToGoTLS(t *testing.T) {
+	profile := &tlsfingerprint.Profile{Name: "test"}
+	for _, raw := range []string{"", "http://proxy.example:8080", "https://user:pass@proxy.example:8443", "socks5h://proxy.example:1080"} {
+		var proxyURL *url.URL
+		if raw != "" {
+			var err error
+			proxyURL, err = url.Parse(raw)
+			require.NoError(t, err)
+		}
+		transport, err := buildUpstreamTransportWithTLSFingerprint(poolSettings{}, proxyURL, profile)
+		require.NoError(t, err, raw)
+		require.NotNil(t, transport.DialTLSContext, "%q must use the fingerprint dialer", raw)
+		require.Nil(t, transport.Proxy, "%q: net/http proxying would run Go's own TLS handshake to the upstream", raw)
+	}
+
+	_, err := buildUpstreamTransportWithTLSFingerprint(poolSettings{}, &url.URL{Scheme: "ftp", Host: "proxy.example"}, profile)
+	require.Error(t, err, "unknown proxy schemes must fail closed")
 }
 
 func TestHTTPUpstreamAcquireClientWithTLSIsolatesDistinctProfilesAndEvictsOnChange(t *testing.T) {
