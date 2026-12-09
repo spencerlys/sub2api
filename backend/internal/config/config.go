@@ -1210,6 +1210,11 @@ type GatewayConfig struct {
 	AntigravityGeminiOmitIncludeThoughts bool `mapstructure:"antigravity_gemini_omit_include_thoughts"`
 	// Antigravity 429 fallback 限流时间（分钟），解析重置时间失败时使用
 	AntigravityFallbackCooldownMinutes int `mapstructure:"antigravity_fallback_cooldown_minutes"`
+	// AntigravityAllowedModelPrefixes: 只允许 Antigravity 账号服务名称（请求名与上游目标名）带这些前缀的模型，
+	// 例如 "gemini-4-" 表示只放行 Gemini 4 系列；对所有 Antigravity 账号（含之后新增的）生效，
+	// 账号自己的模型列表只能在此范围内再收窄。逗号分隔
+	// （环境变量 GATEWAY_ANTIGRAVITY_ALLOWED_MODEL_PREFIXES="gemini-4-"）或 YAML 列表；空（默认）表示不限制。
+	AntigravityAllowedModelPrefixes []string `mapstructure:"antigravity_allowed_model_prefixes"`
 
 	// Scheduling: 账号调度相关配置
 	Scheduling GatewaySchedulingConfig `mapstructure:"scheduling"`
@@ -2725,6 +2730,7 @@ func setDefaults() {
 	viper.SetDefault("gateway.image_concurrency.max_waiting_requests", 100)
 	viper.SetDefault("gateway.antigravity_gemini_omit_include_thoughts", false)
 	viper.SetDefault("gateway.antigravity_fallback_cooldown_minutes", 1)
+	viper.SetDefault("gateway.antigravity_allowed_model_prefixes", []string{})
 	viper.SetDefault("gateway.antigravity_extra_retries", 10)
 	viper.SetDefault("gateway.max_body_size", int64(256*1024*1024))
 	// Without explicit config or env, load() replaces this with a size derived

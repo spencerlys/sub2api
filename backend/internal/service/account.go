@@ -729,6 +729,9 @@ func (a *Account) GetModelMapping() map[string]string {
 	}
 
 	mapping := a.resolveModelMapping(rawMapping)
+	if a.Platform == domain.PlatformAntigravity {
+		mapping = restrictAntigravityModelMapping(mapping)
+	}
 	if !rawSigReady {
 		rawSig = modelMappingSignature(rawMapping)
 	}
@@ -1123,6 +1126,9 @@ func (a *Account) isModelMappingSupported(requestedModel string) bool {
 		return len(mapping) == 0 || mappingSupportsRequestedModel(mapping, strings.TrimSpace(requestedModel))
 	}
 	mapping := a.GetModelMapping()
+	if a.antigravityAllowlistDeniesAll(mapping) {
+		return false
+	}
 	if len(mapping) == 0 {
 		if a.IsOpenAIOAuth() {
 			return isOpenAIOAuthServableModel(requestedModel)
