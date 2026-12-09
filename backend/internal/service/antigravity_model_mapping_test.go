@@ -77,6 +77,13 @@ func TestAntigravityGatewayService_GetMappedModel(t *testing.T) {
 
 		// 3. 默认映射中的透传与升级
 		{
+			// Claude Code 的 fable 别名默认发送 claude-fable-5-2；不映射会 404 model_not_found。
+			name:           "默认映射 - claude-fable-5-2 → claude-fable-5-1",
+			requestedModel: "claude-fable-5-2",
+			accountMapping: nil,
+			expected:       "claude-fable-5-1",
+		},
+		{
 			name:           "默认映射透传 - claude-fable-5-1",
 			requestedModel: "claude-fable-5-1",
 			accountMapping: nil,
