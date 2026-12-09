@@ -54,6 +54,21 @@ func antigravity429RetryAt(statusCode int, headers http.Header, body []byte) tim
 	return *retryAt
 }
 
+// bare429EndsAttemptsOnAccount reports a bare 429 on an Antigravity OAuth
+// account (relay accounts and other platforms keep their own retry rules). The
+// account has just said no without saying for how long, so the request makes no
+// further attempt on it: retrying one and two seconds later only knocked on an
+// exhausted quota twice more per request (three upstream calls before the
+// cooldown). The 429 is then cooled under the rules below and handed back, as
+// after the retries. Upstream retried here because it took "Resource has been
+// exhausted" for a URL-level limit and switched URL first; with one forward URL
+// that switch never happens. A 429 with a reason, a reset time or Retry-After is
+// not bare and keeps its handling, including the short smart retry.
+func bare429EndsAttemptsOnAccount(account *Account, statusCode int, headers http.Header, body []byte) bool {
+	return account != nil && isAntigravityOAuthAccount(account.Platform, account.Type) &&
+		isBareAntigravity429(statusCode, headers, body)
+}
+
 // claimBare429Cooldown reports whether this request may cool accountID for a
 // bare 429. A request cools at most one account this way: when the same bare
 // 429 follows the request to another account, the request is the likely cause,

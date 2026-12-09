@@ -318,12 +318,16 @@ func TestRetryLoop_ErrorPolicy_NilRateLimitService(t *testing.T) {
 	})
 	p.ctx = ctx
 
-	// Should not panic; enters the default retry path (eventually times out)
+	// Should not panic; enters the default path. The body is a bare 429, which
+	// an OAuth account does not retry, so the 429 comes straight back.
 	result, err := svc.antigravityRetryLoop(p)
 
-	require.Nil(t, result)
-	require.ErrorIs(t, err, context.DeadlineExceeded)
-	require.GreaterOrEqual(t, upstream.calls, 1)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.NotNil(t, result.resp)
+	defer func() { _ = result.resp.Body.Close() }()
+	require.Equal(t, http.StatusTooManyRequests, result.resp.StatusCode)
+	require.Equal(t, 1, upstream.calls)
 }
 
 // ---------------------------------------------------------------------------
@@ -362,8 +366,9 @@ func TestRetryLoop_ErrorPolicy_NoPolicy_OriginalBehavior(t *testing.T) {
 	defer func() { _ = result.resp.Body.Close() }()
 
 	require.Equal(t, http.StatusTooManyRequests, result.resp.StatusCode)
-	require.Equal(t, antigravityMaxRetries, upstream.calls, "should exhaust all retries")
-	require.Equal(t, 1, handleErrorCount, "handleError should be called once after retries exhausted")
+	// The body is a bare 429: an OAuth account makes no same-account retry.
+	require.Equal(t, 1, upstream.calls, "bare 429 is not retried on the same OAuth account")
+	require.Equal(t, 1, handleErrorCount, "handleError should be called once")
 }
 
 // ---------------------------------------------------------------------------

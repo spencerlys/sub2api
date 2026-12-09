@@ -87,7 +87,7 @@ func newBare429TestContext() *gin.Context {
 }
 
 func bare429Account(id int64) *Account {
-	return &Account{ID: id, Name: "acc", Platform: PlatformAntigravity, Schedulable: true, Status: StatusActive, Concurrency: 1}
+	return &Account{ID: id, Name: "acc", Platform: PlatformAntigravity, Type: AccountTypeOAuth, Schedulable: true, Status: StatusActive, Concurrency: 1}
 }
 
 // One request that gets a bare 429 on every account it reaches must not cool

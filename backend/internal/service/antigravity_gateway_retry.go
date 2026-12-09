@@ -691,7 +691,13 @@ urlFallbackLoop:
 					// smartRetryActionContinue: 继续默认重试逻辑
 
 					// 账户/模型配额限流，重试 3 次（指数退避）- 默认逻辑（非 OAuth 账号或解析失败）
-					if attempt < antigravityMaxRetries {
+					// OAuth 账号的裸 429 不在同一账号上重试，直接按下方规则冷却并交回。
+					retrySameAccount := attempt < antigravityMaxRetries
+					if retrySameAccount && bare429EndsAttemptsOnAccount(p.account, resp.StatusCode, resp.Header, respBody) {
+						retrySameAccount = false
+						logger.LegacyPrintf("service.antigravity_gateway", "%s status=%d bare_429_no_same_account_retry account=%d attempt=%d", p.prefix, resp.StatusCode, p.account.ID, attempt)
+					}
+					if retrySameAccount {
 						upstreamMsg := strings.TrimSpace(extractAntigravityErrorMessage(respBody))
 						upstreamMsg = sanitizeUpstreamErrorMessage(upstreamMsg)
 						appendOpsUpstreamError(p.c, OpsUpstreamErrorEvent{
