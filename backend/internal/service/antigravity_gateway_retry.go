@@ -39,6 +39,9 @@ type antigravityRetryLoopParams struct {
 	isStickySession bool   // 是否为粘性会话（用于账号切换时的缓存计费判断）
 	groupID         int64  // 用于模型级限流时清除粘性会话
 	sessionHash     string // 用于模型级限流时清除粘性会话
+	// singleAttempt 只向上游发一次请求：不重试、不做智能重试与积分重试，不发账号切换信号，
+	// 原样交回上游答复（后台「测试连接」使用；模型冷却中的预检查不变）
+	singleAttempt bool
 }
 
 // antigravityRetryLoopResult 重试循环的结果
@@ -604,11 +607,16 @@ func (s *AntigravityGatewayService) antigravityRetryLoop(p antigravityRetryLoopP
 		return truncateString(string(body), maxBytes)
 	}
 
+	maxAttempts := antigravityMaxRetries
+	if p.singleAttempt {
+		maxAttempts = 1
+	}
+
 urlFallbackLoop:
 	for urlIdx, baseURL := range availableURLs {
 		usedBaseURL = baseURL
 		allAttemptsInternal500 := true // 追踪本轮所有 attempt 是否全部命中 INTERNAL 500
-		for attempt := 1; attempt <= antigravityMaxRetries; attempt++ {
+		for attempt := 1; attempt <= maxAttempts; attempt++ {
 			select {
 			case <-p.ctx.Done():
 				logger.LegacyPrintf("service.antigravity_gateway", "%s status=context_canceled error=%v", p.prefix, p.ctx.Err())
@@ -642,8 +650,8 @@ urlFallbackLoop:
 					logger.LegacyPrintf("service.antigravity_gateway", "%s URL fallback (connection error): %s -> %s", p.prefix, baseURL, availableURLs[urlIdx+1])
 					continue urlFallbackLoop
 				}
-				if attempt < antigravityMaxRetries {
-					logger.LegacyPrintf("service.antigravity_gateway", "%s status=request_failed retry=%d/%d error=%v", p.prefix, attempt, antigravityMaxRetries, err)
+				if attempt < maxAttempts {
+					logger.LegacyPrintf("service.antigravity_gateway", "%s status=request_failed retry=%d/%d error=%v", p.prefix, attempt, maxAttempts, err)
 					if !sleepAntigravityBackoffWithContext(p.ctx, attempt, 0) {
 						logger.LegacyPrintf("service.antigravity_gateway", "%s status=context_canceled_during_backoff", p.prefix)
 						return nil, p.ctx.Err()
@@ -652,6 +660,9 @@ urlFallbackLoop:
 				}
 				logger.LegacyPrintf("service.antigravity_gateway", "%s status=request_failed retries_exhausted error=%v", p.prefix, err)
 				setOpsUpstreamError(p.c, 0, safeErr, "")
+				if p.singleAttempt {
+					return nil, fmt.Errorf("upstream request failed: %w", err)
+				}
 				return nil, fmt.Errorf("upstream request failed after retries: %w", err)
 			}
 
@@ -671,6 +682,10 @@ urlFallbackLoop:
 
 				// ★ 统一入口：自定义错误码 + 临时不可调度
 				if handled, outStatus, policyErr := s.applyErrorPolicy(p, resp.StatusCode, resp.Header, respBody); handled {
+					if p.singleAttempt {
+						// 单次测试不切换账号：如实交回上游的状态与答复
+						outStatus, policyErr = resp.StatusCode, nil
+					}
 					if policyErr != nil {
 						return nil, policyErr
 					}
@@ -684,8 +699,11 @@ urlFallbackLoop:
 
 				// 429/503 限流处理：区分 URL 级别限流、智能重试和账户配额限流
 				if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
-					// 尝试智能重试处理（OAuth 账号专用）
-					smartResult := s.handleSmartRetry(p, resp, respBody, baseURL, urlIdx, availableURLs)
+					// 尝试智能重试处理（OAuth 账号专用）；单次测试不做智能重试与积分重试
+					smartResult := &smartRetryResult{action: smartRetryActionContinue}
+					if !p.singleAttempt {
+						smartResult = s.handleSmartRetry(p, resp, respBody, baseURL, urlIdx, availableURLs)
+					}
 					switch smartResult.action {
 					case smartRetryActionContinueURL:
 						continue urlFallbackLoop
@@ -704,7 +722,7 @@ urlFallbackLoop:
 
 					// 账户/模型配额限流，重试 3 次（指数退避）- 默认逻辑（非 OAuth 账号或解析失败）
 					// OAuth 账号的裸 429 不在同一账号上重试，直接按下方规则冷却并交回。
-					retrySameAccount := attempt < antigravityMaxRetries
+					retrySameAccount := attempt < maxAttempts
 					if retrySameAccount && bare429EndsAttemptsOnAccount(p.account, resp.StatusCode, resp.Header, respBody) {
 						retrySameAccount = false
 						logger.LegacyPrintf("service.antigravity_gateway", "%s status=%d bare_429_no_same_account_retry account=%d attempt=%d", p.prefix, resp.StatusCode, p.account.ID, attempt)
@@ -725,7 +743,7 @@ urlFallbackLoop:
 							Message:            upstreamMsg,
 							Detail:             getUpstreamDetail(respBody),
 						})
-						logger.LegacyPrintf("service.antigravity_gateway", "%s status=%d retry=%d/%d body=%s", p.prefix, resp.StatusCode, attempt, antigravityMaxRetries, truncateForLog(respBody, 200))
+						logger.LegacyPrintf("service.antigravity_gateway", "%s status=%d retry=%d/%d body=%s", p.prefix, resp.StatusCode, attempt, maxAttempts, truncateForLog(respBody, 200))
 						minimumDelay := time.Duration(0)
 						if p.account.Platform == PlatformAntigravity {
 							minimumDelay = time.Until(antigravity429RetryAt(resp.StatusCode, resp.Header, respBody))
@@ -750,7 +768,7 @@ urlFallbackLoop:
 
 				// 其他可重试错误（500/502/504/529，不包括 429 和 503）
 				if shouldRetryAntigravityError(resp.StatusCode) {
-					if attempt < antigravityMaxRetries {
+					if attempt < maxAttempts {
 						upstreamMsg := strings.TrimSpace(extractAntigravityErrorMessage(respBody))
 						upstreamMsg = sanitizeUpstreamErrorMessage(upstreamMsg)
 						appendOpsUpstreamError(p.c, OpsUpstreamErrorEvent{
@@ -766,7 +784,7 @@ urlFallbackLoop:
 							Message:            upstreamMsg,
 							Detail:             getUpstreamDetail(respBody),
 						})
-						logger.LegacyPrintf("service.antigravity_gateway", "%s status=%d retry=%d/%d body=%s", p.prefix, resp.StatusCode, attempt, antigravityMaxRetries, truncateForLog(respBody, 500))
+						logger.LegacyPrintf("service.antigravity_gateway", "%s status=%d retry=%d/%d body=%s", p.prefix, resp.StatusCode, attempt, maxAttempts, truncateForLog(respBody, 500))
 						if !sleepAntigravityBackoffWithContext(p.ctx, attempt, 0) {
 							logger.LegacyPrintf("service.antigravity_gateway", "%s status=context_canceled_during_backoff", p.prefix)
 							return nil, p.ctx.Err()
@@ -780,7 +798,8 @@ urlFallbackLoop:
 				}
 
 				// INTERNAL 500 渐进惩罚：3 次重试全部命中特定 500 时递增计数器并惩罚
-				if allAttemptsInternal500 && isAntigravityInternalServerError(resp.StatusCode, respBody) {
+				// （单次测试只有一次请求，不足以构成一轮，不计入惩罚）
+				if !p.singleAttempt && allAttemptsInternal500 && isAntigravityInternalServerError(resp.StatusCode, respBody) {
 					s.handleInternal500ForModel(p.ctx, p.prefix, p.account, resolveFinalAntigravityModelKey(p.ctx, p.account, p.requestedModel))
 				}
 

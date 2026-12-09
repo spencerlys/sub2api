@@ -446,8 +446,8 @@ func shouldUseAntigravityGeminiTestRequest(_, mappedModel string) bool {
 }
 
 // TestConnection 测试 Antigravity 账号连接。
-// 复用 antigravityRetryLoop 的完整重试 / credits overages / 智能重试逻辑，
-// 与真实调度行为一致。差异：不做账号切换（测试指定账号）、不记录 ops 错误。
+// 复用 antigravityRetryLoop。差异：不做账号切换（测试指定账号）、不记录 ops 错误；
+// OAuth 账号只发一次上游请求（不重试、不做智能重试与积分重试），失败时如实转述 Google 的答复。
 func (s *AntigravityGatewayService) TestConnection(ctx context.Context, account *Account, modelID string) (*TestConnectionResult, error) {
 	return s.TestConnectionWithPrompt(ctx, account, modelID, "")
 }
@@ -492,8 +492,10 @@ func (s *AntigravityGatewayService) TestConnectionWithPrompt(ctx context.Context
 		proxyURL = account.Proxy.URL()
 	}
 
-	// 复用 antigravityRetryLoop：完整的重试 / credits overages / 智能重试
+	// 复用 antigravityRetryLoop。OAuth 账号只发一次上游请求（不重试、不做智能重试与积分重试）：
+	// 管理员的一次测试不应在账号刚被 Google 拒绝后继续追打；模型冷却中仍不发请求。
 	prefix := fmt.Sprintf("[antigravity-Test] account=%d(%s)", account.ID, account.Name)
+	singleAttempt := isAntigravityOAuthAccount(account.Platform, account.Type)
 	p := antigravityRetryLoopParams{
 		ctx:            ctx,
 		prefix:         prefix,
@@ -508,6 +510,7 @@ func (s *AntigravityGatewayService) TestConnectionWithPrompt(ctx context.Context
 		accountRepo:    s.accountRepo,
 		requestedModel: modelID,
 		handleError:    testConnectionHandleError,
+		singleAttempt:  singleAttempt,
 	}
 
 	result, err := s.antigravityRetryLoop(p)
@@ -531,11 +534,37 @@ func (s *AntigravityGatewayService) TestConnectionWithPrompt(ctx context.Context
 	}
 
 	if result.resp.StatusCode >= 400 {
+		if singleAttempt {
+			return nil, errors.New(antigravityTestUpstreamAnswer(result.resp.StatusCode, respBody))
+		}
 		return nil, fmt.Errorf("API 返回 %d: %s", result.resp.StatusCode, string(respBody))
 	}
 
 	text, images := extractContentFromSSEResponse(respBody)
 	return &TestConnectionResult{Text: text, Images: images, MappedModel: mappedModel}, nil
+}
+
+// antigravityTestUpstreamAnswer 向管理员如实转述测试请求收到的 Google 答复：
+// HTTP 状态、Google 给出的原因（如有）和它的原文消息。
+func antigravityTestUpstreamAnswer(statusCode int, body []byte) string {
+	answer := fmt.Sprintf("Google 返回 %d", statusCode)
+	if text := http.StatusText(statusCode); text != "" {
+		answer += " " + text
+	}
+	for _, reason := range gjson.GetBytes(body, "error.details.#.reason").Array() {
+		if r := strings.TrimSpace(reason.String()); r != "" {
+			answer += "（" + r + "）"
+			break
+		}
+	}
+	msg := strings.TrimSpace(extractAntigravityErrorMessage(body))
+	if msg == "" {
+		msg = strings.TrimSpace(truncateString(string(body), 500))
+	}
+	if msg != "" {
+		answer += "：" + msg
+	}
+	return answer + "（本次测试只发送了一次请求，未重试）"
 }
 
 // testConnectionHandleError 是 TestConnection 使用的轻量 handleError 回调。
