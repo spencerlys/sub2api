@@ -105,6 +105,9 @@ const (
 	upstreamProtocolModeOpenAIH2         = "openai_h2"
 	upstreamProtocolModeOpenAIH1Fallback = "openai_h1_fallback"
 	upstreamProtocolModeGrok             = "grok"
+	// upstreamProtocolModeAntigravityH2 offers h2 then http/1.1 with Go's stock
+	// HTTP/2 settings (no PING health check), matching the official Go client.
+	upstreamProtocolModeAntigravityH2 = "antigravity_h2"
 )
 
 var errUpstreamClientLimitReached = errors.New("upstream client cache limit reached")
@@ -1082,6 +1085,9 @@ func (s *httpUpstreamService) resolveProtocolMode(profile service.HTTPUpstreamPr
 	if profile == service.HTTPUpstreamProfileGrok {
 		return upstreamProtocolModeGrok
 	}
+	if profile == service.HTTPUpstreamProfileAntigravity {
+		return upstreamProtocolModeAntigravityH2
+	}
 	if profile != service.HTTPUpstreamProfileOpenAI {
 		return upstreamProtocolModeDefault
 	}
@@ -1417,6 +1423,9 @@ func buildUpstreamTransport(settings poolSettings, proxyURL *url.URL, protocolMo
 		if _, err := enableHTTP2KeepAlive(transport, protocolMode); err != nil {
 			return nil, err
 		}
+	case upstreamProtocolModeAntigravityH2:
+		// A custom DialContext makes net/http drop ALPN unless HTTP/2 is forced.
+		transport.ForceAttemptHTTP2 = true
 	case upstreamProtocolModeOpenAIH1:
 		transport.ForceAttemptHTTP2 = false
 		transport.TLSNextProto = make(map[string]func(string, *tls.Conn) http.RoundTripper)

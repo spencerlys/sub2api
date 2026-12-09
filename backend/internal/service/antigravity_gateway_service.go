@@ -225,6 +225,11 @@ func (s *AntigravityGatewayService) doAntigravityUpstreamWith(upstream HTTPUpstr
 		account.ApplyHeaderOverrides(req.Context(), req.Header)
 		concurrency = account.Concurrency
 	}
+	// The official client negotiates HTTP/2; the shared default transport would
+	// send no ALPN at all behind a proxy.
+	if req != nil && HTTPUpstreamProfileFromContext(req.Context()) == HTTPUpstreamProfileDefault {
+		req = req.WithContext(WithHTTPUpstreamProfile(req.Context(), HTTPUpstreamProfileAntigravity))
+	}
 	return doUpstreamWithAccountTLS(upstream, s.tlsFPProfileService, req, proxyURL, account, concurrency)
 }
 

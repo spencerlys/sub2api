@@ -93,6 +93,7 @@ func TestBuildUpstreamTransport_NegotiatesExpectedProtocol(t *testing.T) {
 	}{
 		{upstreamProtocolModeOpenAIH2, 2},
 		{upstreamProtocolModeLongStreamH2, 2},
+		{upstreamProtocolModeAntigravityH2, 2},
 		{upstreamProtocolModeDefault, 1},
 		{upstreamProtocolModeGrok, 1},
 		{upstreamProtocolModeOpenAIH1, 1},

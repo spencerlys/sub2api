@@ -11,6 +11,9 @@ const (
 	HTTPUpstreamProfileOpenAI     HTTPUpstreamProfile = "openai"
 	HTTPUpstreamProfileGrok       HTTPUpstreamProfile = "grok"
 	HTTPUpstreamProfileLongStream HTTPUpstreamProfile = "long_stream"
+	// HTTPUpstreamProfileAntigravity offers HTTP/2 in the TLS handshake, as the
+	// official Antigravity client (a Go program) does.
+	HTTPUpstreamProfileAntigravity HTTPUpstreamProfile = "antigravity"
 )
 
 type httpUpstreamProfileContextKey struct{}
@@ -38,7 +41,7 @@ func HTTPUpstreamProfileFromContext(ctx context.Context) HTTPUpstreamProfile {
 		return HTTPUpstreamProfileDefault
 	}
 	switch profile {
-	case HTTPUpstreamProfileOpenAI, HTTPUpstreamProfileGrok, HTTPUpstreamProfileLongStream:
+	case HTTPUpstreamProfileOpenAI, HTTPUpstreamProfileGrok, HTTPUpstreamProfileLongStream, HTTPUpstreamProfileAntigravity:
 		return profile
 	default:
 		return HTTPUpstreamProfileDefault

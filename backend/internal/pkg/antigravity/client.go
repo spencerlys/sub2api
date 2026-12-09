@@ -301,6 +301,10 @@ func NewClient(proxyURL string) (*Client, error) {
 				Timeout: proxyDialTimeout,
 			}).DialContext,
 			TLSHandshakeTimeout: proxyTLSHandshakeTimeout,
+			// A custom DialContext makes net/http drop ALPN (HTTP/1.1 only) unless
+			// HTTP/2 is forced. The official client offers h2, as the proxy-less
+			// default transport here already does.
+			ForceAttemptHTTP2: true,
 		}
 		if err := proxyutil.ConfigureTransportProxy(transport, parsed); err != nil {
 			return nil, fmt.Errorf("configure proxy: %w", err)
