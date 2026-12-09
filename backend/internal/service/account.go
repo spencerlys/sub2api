@@ -799,6 +799,7 @@ func (a *Account) resolveModelMapping(rawMapping map[string]any) map[string]stri
 		if a.Platform == domain.PlatformAntigravity {
 			ensureAntigravityDefaultPassthroughs(result, antigravityDefaultPassthroughModels)
 			applyAntigravityGemini31ProAliases(result)
+			applyAntigravitySupersededClaudeAliases(result)
 		}
 		return result
 	}
@@ -955,6 +956,39 @@ func ensureAntigravityDefaultPassthrough(mapping map[string]string, model string
 func ensureAntigravityDefaultPassthroughs(mapping map[string]string, models []string) {
 	for _, model := range models {
 		ensureAntigravityDefaultPassthrough(mapping, model)
+	}
+}
+
+// antigravitySupersededClaudeAliases lists Claude IDs that official clients send by
+// default but Antigravity serves under another ID (client ID -> served ID), in step
+// with domain.DefaultAntigravityModelMapping.
+var antigravitySupersededClaudeAliases = map[string]string{
+	"claude-fable-5-2": "claude-fable-5-1",
+}
+
+// applyAntigravitySupersededClaudeAliases lets a mapping saved before such an alias
+// existed still route the client ID. It only follows a served ID the saved mapping
+// already allows, and never overrides an explicit or wildcard rule, so a model the
+// admin removed stays removed.
+func applyAntigravitySupersededClaudeAliases(mapping map[string]string) {
+	for alias, served := range antigravitySupersededClaudeAliases {
+		target := strings.TrimSpace(mapping[served])
+		if target == "" {
+			continue
+		}
+		if _, exists := mapping[alias]; exists {
+			continue
+		}
+		matched := false
+		for pattern := range mapping {
+			if matchWildcard(pattern, alias) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			mapping[alias] = target
+		}
 	}
 }
 
