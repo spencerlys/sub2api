@@ -1,46 +1,26 @@
-import type {
-  AccountHealthItem,
-  AccountHealthWindow,
-  AccountHealthWindowKey,
-  AccountHealthWindows
-} from '@/api/admin/accountHealth'
+import type { AccountHealthWindowKey, AccountHealthWindows } from '@/api/admin/accountHealth'
 import { ACCOUNT_HEALTH_WINDOWS } from '@/api/admin/accountHealth'
 
-/** What each matrix cell shows. One measure at a time keeps five columns scannable. */
-export type AccountHealthMeasure = 'official_cost' | 'earnings' | 'requests' | 'tokens'
+/** The periods the page can show, in picker order. "1d" is today since midnight. */
+export type UsagePeriod = AccountHealthWindowKey
 
-export const ACCOUNT_HEALTH_MEASURES: AccountHealthMeasure[] = ['official_cost', 'earnings', 'requests', 'tokens']
+export const USAGE_PERIODS: UsagePeriod[] = ACCOUNT_HEALTH_WINDOWS
 
-export function emptyWindow(): AccountHealthWindow {
-  return { requests: 0, tokens_in: 0, tokens_out: 0, tokens_cache: 0, official_cost: 0, earnings: 0 }
+export const DEFAULT_USAGE_PERIOD: UsagePeriod = '7d'
+
+/**
+ * The page's one number: usage valued at official list prices (the backend's
+ * official_cost) in the chosen period. 0 when the account had no use.
+ */
+export function usageIn(row: { windows?: Partial<AccountHealthWindows> | null }, period: UsagePeriod): number {
+  return row.windows?.[period]?.official_cost || 0
 }
 
-export function totalTokens(w: AccountHealthWindow | undefined): number {
-  if (!w) return 0
-  return (w.tokens_in || 0) + (w.tokens_out || 0) + (w.tokens_cache || 0)
+export function totalUsage(rows: Array<{ windows?: Partial<AccountHealthWindows> | null }>, period: UsagePeriod): number {
+  return rows.reduce((sum, row) => sum + usageIn(row, period), 0)
 }
 
-export function measureValue(w: AccountHealthWindow | undefined, measure: AccountHealthMeasure): number {
-  if (!w) return 0
-  if (measure === 'tokens') return totalTokens(w)
-  return w[measure] || 0
-}
-
-export function isMoneyMeasure(measure: AccountHealthMeasure): boolean {
-  return measure === 'official_cost' || measure === 'earnings'
-}
-
-/** 0 → 0, 1234 → 1.2K, 12_400_000 → 12.4M; whole numbers under 10K stay exact. */
-export function formatCount(value: number): string {
-  const n = Math.round(value || 0)
-  const abs = Math.abs(n)
-  if (abs < 10_000) return n.toLocaleString('en-US')
-  if (abs < 1_000_000) return `${(n / 1_000).toFixed(abs < 100_000 ? 1 : 0)}K`
-  if (abs < 1_000_000_000) return `${(n / 1_000_000).toFixed(abs < 100_000_000 ? 1 : 0)}M`
-  return `${(n / 1_000_000_000).toFixed(1)}B`
-}
-
-/** $0, <$0.01, $12.40, $1,240, $12.4K. Cents below $1,000; compact above $10K. */
+/** $0, <$0.01, $12.40, $1,240. Cents below $1,000, whole dollars from there on. */
 export function formatMoney(value: number): string {
   const v = value || 0
   const abs = Math.abs(v)
@@ -48,69 +28,7 @@ export function formatMoney(value: number): string {
   if (abs === 0) return '$0'
   if (abs < 0.01) return `${sign}<$0.01`
   if (abs < 1_000) return `${sign}$${abs.toFixed(2)}`
-  if (abs < 10_000) return `${sign}$${Math.round(abs).toLocaleString('en-US')}`
-  return `${sign}$${formatCount(abs)}`
-}
-
-/**
- * Narrow money for the phone strip (about 60px per window): cents only below
- * $100, whole dollars to $9,999, compact above. "$811" instead of "$811.40".
- */
-export function formatMoneyShort(value: number): string {
-  const v = value || 0
-  const abs = Math.abs(v)
-  if (abs < 100) return formatMoney(v)
-  const sign = v < 0 ? '-' : ''
-  if (abs < 10_000) return `${sign}$${Math.round(abs).toLocaleString('en-US')}`
-  return `${sign}$${formatCount(abs)}`
-}
-
-export function formatMeasure(value: number, measure: AccountHealthMeasure, short = false): string {
-  if (!isMoneyMeasure(measure)) return formatCount(value)
-  return short ? formatMoneyShort(value) : formatMoney(value)
-}
-
-/** True when nothing was left out in any window (then the reconcile row is noise). */
-export function isEmptyExcluded(excluded: Partial<AccountHealthWindows> | null | undefined): boolean {
-  if (!excluded) return true
-  return ACCOUNT_HEALTH_WINDOWS.every((k) => {
-    const w = excluded[k]
-    return !w || ((w.requests || 0) === 0 && (w.official_cost || 0) === 0 && (w.earnings || 0) === 0)
-  })
-}
-
-/** Sum windows across rows (totals, per-owner subtotals). Admin-only money fields add up when present. */
-export function sumWindows(rows: Array<{ windows?: AccountHealthWindows } | AccountHealthItem>): AccountHealthWindows {
-  const out = {} as AccountHealthWindows
-  for (const key of ACCOUNT_HEALTH_WINDOWS) out[key] = emptyWindow()
-  for (const row of rows) {
-    for (const key of ACCOUNT_HEALTH_WINDOWS) {
-      const w = row.windows?.[key]
-      if (!w) continue
-      const acc = out[key]
-      acc.requests += w.requests || 0
-      acc.tokens_in += w.tokens_in || 0
-      acc.tokens_out += w.tokens_out || 0
-      acc.tokens_cache += w.tokens_cache || 0
-      acc.official_cost += w.official_cost || 0
-      acc.earnings += w.earnings || 0
-      if (w.cost !== undefined) acc.cost = (acc.cost ?? 0) + w.cost
-      if (w.account_cost !== undefined) acc.account_cost = (acc.account_cost ?? 0) + w.account_cost
-    }
-  }
-  return out
-}
-
-/** Largest value per window, used to scale the share bars. */
-export function windowMaxima(
-  rows: Array<{ windows?: AccountHealthWindows }>,
-  measure: AccountHealthMeasure
-): Record<AccountHealthWindowKey, number> {
-  const out = {} as Record<AccountHealthWindowKey, number>
-  for (const key of ACCOUNT_HEALTH_WINDOWS) {
-    out[key] = rows.reduce((max, row) => Math.max(max, measureValue(row.windows?.[key], measure)), 0)
-  }
-  return out
+  return `${sign}$${Math.round(abs).toLocaleString('en-US')}`
 }
 
 export function formatPercent(rate: number): string {
@@ -118,8 +36,19 @@ export function formatPercent(rate: number): string {
   return `${pct >= 10 || pct === 0 ? pct.toFixed(0) : pct.toFixed(1)}%`
 }
 
-export function formatMs(ms: number | null | undefined): string {
-  if (ms === null || ms === undefined) return '-'
-  if (ms >= 1000) return `${(ms / 1000).toFixed(ms >= 10000 ? 0 : 1)}s`
-  return `${Math.round(ms)}ms`
+function sameLocalDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+}
+
+/**
+ * When a resting account takes requests again: "00:20" later today, "Dec 10, 00:20"
+ * on another day. Empty when the time is unknown or already past.
+ */
+export function formatResumeTime(until: string | null | undefined, locale: string, now: Date = new Date()): string {
+  if (!until) return ''
+  const at = new Date(until)
+  if (isNaN(at.getTime()) || at.getTime() <= now.getTime()) return ''
+  const time: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', hour12: false }
+  const options: Intl.DateTimeFormatOptions = sameLocalDay(at, now) ? time : { month: 'short', day: 'numeric', ...time }
+  return new Intl.DateTimeFormat(locale, options).format(at)
 }

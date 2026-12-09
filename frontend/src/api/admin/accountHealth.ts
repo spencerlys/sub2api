@@ -4,15 +4,14 @@
  * Per-account usage over five windows (today, 24h, 7d, 14d, 30d) plus health
  * detail (errors, latency, last success / error) for one detail window, and the
  * current rate-limit / overload state. AI account owners only receive their own
- * accounts; the backend enforces that scope, so owners never send owner_user_id.
+ * accounts and never internal usage; the backend enforces both, so owners never
+ * send owner_user_id and their exclude_internal is ignored.
  */
 
 import { apiClient } from '../client'
 
 /** Detail window for errors / latency. `1d` = today since midnight in the site timezone. */
 export type AccountHealthRange = '1h' | '1d' | '24h' | '7d'
-
-export const ACCOUNT_HEALTH_RANGES: AccountHealthRange[] = ['1h', '1d', '24h', '7d']
 
 /** Usage matrix windows, in display order. */
 export type AccountHealthWindowKey = '1d' | '24h' | '7d' | '14d' | '30d'
@@ -113,7 +112,7 @@ export interface AccountHealthWindowSpan {
 }
 
 export interface AccountHealthInternalUsage {
-  /** An internal user list is configured, so the toggle can be used. */
+  /** Admins only: an internal user list is configured, so the switch can be used. Always false for owners. */
   available: boolean
   /** This response leaves internal usage out (usage, money and errors alike). */
   excluded: boolean
@@ -136,7 +135,7 @@ export interface AccountHealthQuery {
   range?: AccountHealthRange
   /** Admins only: restrict to one owner's accounts. */
   ownerUserId?: number | null
-  /** Leave out usage and errors of the configured internal users. */
+  /** Admins only: leave out usage and errors of the configured internal users. Owners always have them left out. */
   excludeInternal?: boolean
   /** Include the five-window usage matrix. */
   windows?: boolean

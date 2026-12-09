@@ -1,22 +1,43 @@
-    // The inline error explains a failed first load; a toast covers a failed refresh.
-    if (items.value.length) appStore.showError(err?.message || t('admin.accountHealth.loadFailed'))<template>
+<template>
   <AppLayout>
     <div class="space-y-4 md:space-y-6">
-      <!-- Filters that change what is counted. The measure switch lives on the table itself. -->
       <div class="flex flex-wrap items-center gap-x-5 gap-y-3" data-testid="account-health-controls">
-        <div v-if="showExcludeControl" class="flex items-center gap-2">
+        <div
+          class="tabs grid w-full grid-cols-5 sm:inline-flex sm:w-auto"
+          role="radiogroup"
+          :aria-label="t('admin.accountHealth.periodLabel')"
+        >
+          <button
+            v-for="p in USAGE_PERIODS"
+            :key="p"
+            type="button"
+            role="radio"
+            class="tab whitespace-nowrap px-1 text-center text-[13px] sm:px-3 sm:text-sm"
+            :class="period === p ? 'tab-active' : ''"
+            :aria-checked="period === p"
+            :aria-label="t(`admin.accountHealth.period.${p}`)"
+            :data-testid="`account-health-period-${p}`"
+            @click="period = p"
+          >
+            <span class="sm:hidden">{{ t(`admin.accountHealth.periodShort.${p}`) }}</span>
+            <span class="hidden sm:inline">{{ t(`admin.accountHealth.period.${p}`) }}</span>
+          </button>
+        </div>
+
+        <OwnerSelect v-if="!isOwner" v-model="ownerUserId" />
+
+        <div v-if="!isOwner" class="flex items-center gap-2">
           <Toggle
-            :model-value="excludeEffective"
+            :model-value="excludeInternal && internalAvailable"
             :class="!internalAvailable ? 'pointer-events-none opacity-50' : ''"
             :aria-disabled="!internalAvailable"
-            :aria-label="excludeLabel"
+            :aria-label="t('admin.accountHealth.exclude.label')"
             data-testid="account-health-exclude-toggle"
             @update:model-value="setExclude"
           />
-          <span class="text-sm text-gray-700 dark:text-gray-200">{{ excludeLabel }}</span>
+          <span class="text-sm text-gray-700 dark:text-gray-200">{{ t('admin.accountHealth.exclude.label') }}</span>
           <HelpTooltip :content="excludeHint" width-class="w-72" />
           <button
-            v-if="!isOwner"
             type="button"
             class="text-sm font-medium text-primary-700 hover:text-primary-800 focus:outline-none focus-visible:underline dark:text-primary-300"
             data-testid="account-health-edit-internal"
@@ -25,65 +46,17 @@
             {{ internalAvailable ? t('admin.accountHealth.exclude.editUsers') : t('admin.accountHealth.exclude.chooseUsers') }}
           </button>
         </div>
-
-        <OwnerSelect v-if="!isOwner" v-model="ownerUserId" />
-
-        <label class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-          <span class="whitespace-nowrap">{{ t('admin.accountHealth.health.windowLabel') }}</span>
-          <select v-model="range" class="input w-36 py-1.5" data-testid="account-health-range">
-            <option v-for="option in ACCOUNT_HEALTH_RANGES" :key="option" :value="option">
-              {{ t(`admin.accountHealth.health.range.${option}`) }}
-            </option>
-          </select>
-        </label>
-
-        <button
-          type="button"
-          class="btn btn-secondary ml-auto"
-          :disabled="loading"
-          :title="t('admin.accountHealth.refresh')"
-          :aria-label="t('admin.accountHealth.refresh')"
-          data-testid="account-health-refresh"
-          @click="load"
-        >
-          <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-        </button>
       </div>
 
       <section class="card overflow-hidden" data-testid="account-health-card">
-        <header
-          class="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 border-b border-gray-100 px-4 py-3 dark:border-dark-700"
+        <div
+          v-if="loading && !loaded"
+          class="space-y-3 px-4 py-6 sm:px-6"
+          data-testid="account-health-loading"
+          :aria-label="t('admin.accountHealth.loading')"
         >
-          <div class="min-w-0">
-            <h2 class="text-base font-semibold text-gray-900 dark:text-white">
-              {{ isOwner ? t('admin.accountHealth.headingOwner') : t('admin.accountHealth.headingAdmin') }}
-            </h2>
-            <p v-if="updatedText" class="text-xs text-gray-500 dark:text-gray-400">{{ updatedText }}</p>
-          </div>
-          <div
-            class="tabs grid w-full grid-cols-4 sm:inline-flex sm:w-auto"
-            role="radiogroup"
-            :aria-label="t('admin.accountHealth.measureLabel')"
-          >
-            <button
-              v-for="m in ACCOUNT_HEALTH_MEASURES"
-              :key="m"
-              type="button"
-              role="radio"
-              class="tab whitespace-nowrap px-2 text-center text-xs sm:px-3 sm:text-sm"
-              :class="measure === m ? 'tab-active' : ''"
-              :aria-checked="measure === m"
-              :title="t(`admin.accountHealth.measureHint.${m}`)"
-              :data-testid="`account-health-measure-${m}`"
-              @click="measure = m"
-            >
-              {{ t(`admin.accountHealth.measure.${m}`) }}
-            </button>
-          </div>
-        </header>
-
-        <div v-if="loading && !loaded" class="space-y-3 px-4 py-6" data-testid="account-health-loading" :aria-label="t('admin.accountHealth.loading')">
-          <div v-for="n in 4" :key="n" class="h-10 animate-pulse rounded-md bg-gray-100 dark:bg-dark-700" />
+          <div class="h-10 w-40 animate-pulse rounded-md bg-gray-100 dark:bg-dark-700" />
+          <div v-for="n in 3" :key="n" class="h-10 animate-pulse rounded-md bg-gray-100 dark:bg-dark-700" />
           <p class="sr-only">{{ t('admin.accountHealth.loading') }}</p>
         </div>
 
@@ -103,25 +76,67 @@
           :action-icon="false"
         />
 
-        <template v-else>
-          <AccountHealthMatrix
-            :items="items"
-            :measure="measure"
-            :range="range"
-            :range-label="t(`admin.accountHealth.health.range.${range}`)"
-            :is-owner="isOwner"
-            :group-by-owner="groupByOwner"
-            :show-owner-label="!isOwner && ownerUserId === null && !groupByOwner"
-            :spans="spans"
-            :excluded="excluded"
-            :excluded-label="isOwner ? t('admin.accountHealth.exclude.excludedRowOwner') : t('admin.accountHealth.exclude.excludedRowAdmin')"
-            :loading="loading"
-          />
-          <footer class="space-y-1 border-t border-gray-100 px-4 py-3 text-xs text-gray-500 dark:border-dark-700 dark:text-gray-400">
-            <p>{{ t('admin.accountHealth.windowsCaption', { timezone: timezone }) }}</p>
-            <p v-if="excluded" data-testid="account-health-reconcile-note">{{ t('admin.accountHealth.exclude.reconcileNote') }}</p>
-          </footer>
-        </template>
+        <div v-else :class="loading ? 'opacity-60 transition-opacity' : ''">
+          <div class="px-4 pb-5 pt-6 sm:px-6">
+            <div class="flex items-start justify-between gap-4">
+              <p
+                class="text-4xl font-semibold tabular-nums tracking-tight text-gray-900 dark:text-white sm:text-5xl"
+                data-testid="account-health-total"
+              >
+                {{ formatMoney(total) }}
+              </p>
+              <button
+                type="button"
+                class="-mr-2 flex-shrink-0 rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:opacity-50 dark:text-gray-500 dark:hover:bg-dark-700 dark:hover:text-gray-200"
+                :disabled="loading"
+                :title="t('admin.accountHealth.refresh')"
+                :aria-label="t('admin.accountHealth.refresh')"
+                data-testid="account-health-refresh"
+                @click="load"
+              >
+                <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
+              </button>
+            </div>
+            <p class="mt-2 text-sm text-gray-500 dark:text-gray-400" data-testid="account-health-caption">
+              {{ t('admin.accountHealth.totalCaption', { period: t(`admin.accountHealth.periodPhrase.${period}`) }) }}
+            </p>
+            <p v-if="isOwner" class="mt-4 text-sm" data-testid="account-health-owner-facts">
+              <span class="block break-all font-medium text-gray-900 dark:text-white sm:inline">{{ ownerLabel }}</span>
+              <span class="text-gray-500 dark:text-gray-400">{{ factsText(items) }}</span>
+            </p>
+            <p v-else-if="leftOut > 0" class="mt-1 text-sm text-gray-500 dark:text-gray-400" data-testid="account-health-left-out">
+              {{ t('admin.accountHealth.leftOut', { amount: formatMoney(leftOut) }) }}
+            </p>
+          </div>
+
+          <ul
+            v-if="isOwner"
+            class="divide-y divide-gray-100 border-t border-gray-100 dark:divide-dark-700/70 dark:border-dark-700/70"
+            data-testid="account-health-list"
+          >
+            <AccountHealthRow v-for="item in ownerRows" :key="item.id" :item="item" :period="period" />
+          </ul>
+
+          <div
+            v-else
+            class="divide-y divide-gray-100 border-t border-gray-100 dark:divide-dark-700/70 dark:border-dark-700/70"
+            data-testid="account-health-groups"
+          >
+            <AccountHealthGroup
+              v-for="group in groups"
+              :key="group.key"
+              :group-key="group.key"
+              :label="group.label"
+              :facts="factsText(group.items)"
+              :total="group.total"
+              :items="group.items"
+              :period="period"
+              :open="isGroupOpen(group.key)"
+              technical
+              @toggle="toggleGroup(group.key)"
+            />
+          </div>
+        </div>
       </section>
 
       <OwnerEarningsCard v-if="isOwner" />
@@ -143,92 +158,141 @@ import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { adminAPI } from '@/api/admin'
-import {
-  ACCOUNT_HEALTH_RANGES,
-  type AccountHealthInternalUsers,
-  type AccountHealthItem,
-  type AccountHealthRange,
-  type AccountHealthWindows,
-  type AccountHealthWindowSpan
+import type {
+  AccountHealthInternalUsers,
+  AccountHealthItem,
+  AccountHealthRange,
+  AccountHealthWindows
 } from '@/api/admin/accountHealth'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import Icon from '@/components/icons/Icon.vue'
-import AccountHealthMatrix from '@/components/admin/account/AccountHealthMatrix.vue'
+import AccountHealthGroup from '@/components/admin/account/AccountHealthGroup.vue'
+import AccountHealthRow from '@/components/admin/account/AccountHealthRow.vue'
 import AccountHealthInternalUsersDialog from '@/components/admin/account/AccountHealthInternalUsersDialog.vue'
 import OwnerEarningsCard from '@/components/admin/finance/OwnerEarningsCard.vue'
 import OwnerSettlementPanel from '@/components/admin/finance/OwnerSettlementPanel.vue'
 import OwnerSelect from '@/components/admin/finance/OwnerSelect.vue'
-import { formatTime } from '@/utils/format'
-import { ACCOUNT_HEALTH_MEASURES, isEmptyExcluded, type AccountHealthMeasure } from './accountHealthFormat'
+import {
+  DEFAULT_USAGE_PERIOD,
+  USAGE_PERIODS,
+  formatMoney,
+  totalUsage,
+  usageIn,
+  type UsagePeriod
+} from './accountHealthFormat'
+import { countConditions, sortAccounts } from './accountHealthStatus'
+
+// Technical details (admins only) cover the last 24 hours; the usage periods
+// all come with the same request, so switching period never refetches.
+const TECHNICAL_RANGE: AccountHealthRange = '24h'
 
 const { t } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
-// Owners see only their accounts (enforced by the backend) and their own earnings.
+// Owners see only their own accounts and never internal usage; the backend enforces both.
 const isOwner = computed(() => authStore.isOwner)
 
-const range = ref<AccountHealthRange>('24h')
-const measure = ref<AccountHealthMeasure>('official_cost')
+const period = ref<UsagePeriod>(DEFAULT_USAGE_PERIOD)
 const ownerUserId = ref<number | null>(null)
-// Internal usage is left out by default; the backend ignores it while no list is set.
+// Admins: internal usage is left out by default (the backend ignores it while no list is set).
 const excludeInternal = ref(true)
 const internalAvailable = ref(false)
 const internalCount = ref(0)
 const internalDialogOpen = ref(false)
 
 const items = ref<AccountHealthItem[]>([])
-const spans = ref<AccountHealthWindowSpan[]>([])
 const excluded = ref<Partial<AccountHealthWindows> | null>(null)
-const timezone = ref('')
-const endTime = ref('')
 const loading = ref(false)
 const loaded = ref(false)
 const loadError = ref('')
+const openGroups = ref(new Set<string>())
 // Ignore responses from superseded requests when filters change quickly.
 let requestSeq = 0
 
-const groupByOwner = computed(() => !isOwner.value && ownerUserId.value === null && items.value.some((i) => i.owner_user_id))
-const excludeEffective = computed(() => excludeInternal.value && internalAvailable.value)
-// Owners only see the switch when it can do something; admins always see it so they can set up the list.
-const showExcludeControl = computed(() => !isOwner.value || internalAvailable.value)
-const excludeLabel = computed(() =>
-  isOwner.value ? t('admin.accountHealth.exclude.labelOwner') : t('admin.accountHealth.exclude.labelAdmin')
+const byUsage = (item: AccountHealthItem) => usageIn(item, period.value)
+const total = computed(() => totalUsage(items.value, period.value))
+const leftOut = computed(() => (excluded.value ? (excluded.value[period.value]?.official_cost ?? 0) : 0))
+const ownerRows = computed(() => sortAccounts(items.value, byUsage))
+const ownerLabel = computed(() => authStore.user?.email || authStore.user?.username || t('admin.accountHealth.yourAccounts'))
+
+const excludeHint = computed(() =>
+  internalAvailable.value
+    ? t('admin.accountHealth.exclude.hint', { n: internalCount.value })
+    : t('admin.accountHealth.exclude.none')
 )
-const excludeHint = computed(() => {
-  if (isOwner.value) return t('admin.accountHealth.exclude.hintOwner')
-  if (!internalAvailable.value) return t('admin.accountHealth.exclude.noneAdmin')
-  return t('admin.accountHealth.exclude.hintAdmin', { n: internalCount.value })
+
+function factsText(rows: AccountHealthItem[]): string {
+  const c = countConditions(rows)
+  const accounts = t('admin.accountHealth.facts.accounts', { n: c.total }, c.total)
+  const summary = c.paused
+    ? t('admin.accountHealth.facts.summaryPaused', { accounts, healthy: c.healthy, faulty: c.faulty, paused: c.paused })
+    : t('admin.accountHealth.facts.summary', { accounts, healthy: c.healthy, faulty: c.faulty })
+  return t('admin.accountHealth.facts.wrap', { summary })
+}
+
+function groupLabel(row: AccountHealthItem): string {
+  if (row.owner_user_id === null || row.owner_user_id === undefined) return t('admin.accountHealth.siteAccounts')
+  return row.owner_email || row.owner_username || t('admin.accountHealth.ownerNumber', { id: row.owner_user_id })
+}
+
+// One group per owner, largest usage in the chosen period first, the site's own
+// accounts last: the admin reads it as who lends the most, then the house pool.
+const groups = computed(() => {
+  const byOwner = new Map<string, AccountHealthItem[]>()
+  for (const item of items.value) {
+    const key = item.owner_user_id === null || item.owner_user_id === undefined ? 'site' : String(item.owner_user_id)
+    if (!byOwner.has(key)) byOwner.set(key, [])
+    byOwner.get(key)!.push(item)
+  }
+  return [...byOwner.entries()]
+    .map(([key, rows]) => ({
+      key,
+      label: groupLabel(rows[0]),
+      items: sortAccounts(rows, byUsage),
+      total: totalUsage(rows, period.value)
+    }))
+    .sort((a, b) => {
+      if (a.key === 'site' || b.key === 'site') return a.key === 'site' ? 1 : -1
+      return b.total - a.total || a.label.localeCompare(b.label)
+    })
 })
-const updatedText = computed(() => (endTime.value ? t('admin.accountHealth.updatedAt', { time: formatTime(endTime.value) }) : ''))
+
+// With several groups the page reads as a short list of facts; a single group opens by itself.
+function isGroupOpen(key: string): boolean {
+  return groups.value.length === 1 || openGroups.value.has(key)
+}
+
+function toggleGroup(key: string) {
+  const next = new Set(openGroups.value)
+  if (isGroupOpen(key)) next.delete(key)
+  else next.add(key)
+  openGroups.value = next
+}
 
 async function load() {
   const seq = ++requestSeq
   loading.value = true
   try {
     const res = await adminAPI.accountHealth.getAccountHealth({
-      range: range.value,
+      range: TECHNICAL_RANGE,
       ownerUserId: isOwner.value ? null : ownerUserId.value,
-      excludeInternal: excludeInternal.value,
+      excludeInternal: isOwner.value || excludeInternal.value,
       windows: true
     })
     if (seq !== requestSeq) return
     items.value = res?.items ?? []
-    spans.value = res?.windows ?? []
-    // Nothing left out in any window: skip the "+$0" row instead of showing noise.
-    excluded.value = res?.internal_usage?.excluded && !isEmptyExcluded(res.excluded) ? (res.excluded ?? null) : null
-    internalAvailable.value = !!res?.internal_usage?.available
-    timezone.value = res?.timezone ?? ''
-    endTime.value = res?.end_time ?? ''
+    excluded.value = res?.internal_usage?.excluded ? (res.excluded ?? null) : null
+    if (!isOwner.value) internalAvailable.value = !!res?.internal_usage?.available
     loadError.value = ''
     loaded.value = true
   } catch (err: any) {
     if (seq !== requestSeq) return
     loadError.value = err?.message || ''
     loaded.value = true
-    // The inline error explains a failed first load; the toast covers a failed refresh.
+    // The inline error explains a failed first load; a toast covers a failed refresh.
     if (items.value.length) appStore.showError(err?.message || t('admin.accountHealth.loadFailed'))
   } finally {
     if (seq === requestSeq) loading.value = false
@@ -248,7 +312,7 @@ async function loadInternalCount() {
     // Keeps the switch right even when the usage request failed.
     if (internalCount.value > 0) internalAvailable.value = true
   } catch {
-    // The count only fills in the tooltip; the toggle still works without it.
+    // The count only fills in the tooltip; the switch still works without it.
   }
 }
 
@@ -258,7 +322,7 @@ function onInternalSaved(saved: AccountHealthInternalUsers) {
   load()
 }
 
-watch([range, ownerUserId, excludeInternal], load)
+watch([ownerUserId, excludeInternal], load)
 
 onMounted(() => {
   load()

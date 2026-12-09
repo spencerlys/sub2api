@@ -1,111 +1,94 @@
 export default {
   accountHealth: {
     title: 'Account Health',
-    description: 'How much each account was used today and over the last 30 days, and whether it is working right now',
-    headingAdmin: 'All accounts',
-    headingOwner: 'Your accounts',
-    accountCount: '{n} accounts',
-    updatedAt: 'Updated {time}',
+    description: 'How much your accounts were used, and whether they are working',
     refresh: 'Refresh',
-    measureLabel: 'Show',
-    measure: {
-      official_cost: 'Usage value',
-      earnings: 'Earnings',
-      requests: 'Requests',
-      tokens: 'Tokens'
-    },
-    measureHint: {
-      official_cost: 'What the usage would cost at official API prices',
-      earnings: 'What the account owner is owed, from the settlement ledger',
-      requests: 'Successful requests',
-      tokens: 'Input, output and cache tokens'
-    },
-    secondary: {
-      requests: '{n} req',
-      tokens: '{n} tokens'
-    },
-    window: {
+    periodLabel: 'Period',
+    period: {
       '1d': 'Today',
-      '24h': '24h',
+      '24h': 'Last 24 hours',
+      '7d': 'Last 7 days',
+      '14d': 'Last 14 days',
+      '30d': 'Last 30 days'
+    },
+    periodShort: {
+      '1d': 'Today',
+      '24h': '24 hours',
       '7d': '7 days',
       '14d': '14 days',
       '30d': '30 days'
     },
-    windowShort: {
-      '1d': 'Today',
-      '24h': '24h',
-      '7d': '7d',
-      '14d': '14d',
-      '30d': '30d'
+    periodPhrase: {
+      '1d': 'today',
+      '24h': 'in the last 24 hours',
+      '7d': 'in the last 7 days',
+      '14d': 'in the last 14 days',
+      '30d': 'in the last 30 days'
     },
-    windowsCaption: 'Today runs from 00:00 {timezone}. The other columns are rolling windows that end now.',
-    columns: {
-      account: 'Account',
-      now: 'Now'
+    totalCaption: 'Usage {period}, valued at official list prices',
+    facts: {
+      // Non-breaking spaces keep each count with its word when the line wraps on a phone.
+      accounts: '{n}\u00a0account | {n}\u00a0accounts',
+      summary: '{accounts} — {healthy}\u00a0healthy / {faulty}\u00a0faulty',
+      summaryPaused: '{accounts} — {healthy}\u00a0healthy / {faulty}\u00a0faulty / {paused}\u00a0paused',
+      wrap: ' ({summary})'
     },
-    total: 'Total',
-    unowned: 'No owner',
-    groupCount: '{n} accounts',
-    now: {
-      healthy: 'Working',
-      degraded: 'Some errors',
-      failing: 'Failing',
-      rate_limit: 'Rate-limited',
-      overload: 'Overloaded',
-      cooldown: 'Cooling down',
-      disabled: 'Paused',
-      idle: 'No traffic'
+    yourAccounts: 'Your accounts',
+    siteAccounts: 'Site accounts',
+    ownerNumber: 'Owner #{id}',
+    status: {
+      healthy: 'Healthy',
+      paused: 'Paused',
+      faulty: 'Faulty'
     },
-    reason: {
-      errorFallback: 'The provider reported an error on this account',
-      inactive: 'Turned off',
-      unschedulable: 'Not taking new requests',
-      backIn: 'Back in {time}',
-      backSoon: 'Back soon',
-      errorRate: '{rate} of requests failed ({window})',
-      noTraffic: 'No requests ({window})'
+    note: {
+      sign_in: 'Sign-in has expired — it needs to be signed in again.',
+      restricted: 'The provider has restricted this account.',
+      verify: 'The provider is asking for this account to be verified.',
+      billing: 'It has run out of credit or has a billing problem.',
+      other: 'It stopped working after an error and needs to be checked.',
+      limitAt: 'Used up for now — it resumes at {time}.',
+      limitSoon: 'Used up for now — it resumes soon.',
+      busyAt: 'The provider is busy — it resumes at {time}.',
+      busySoon: 'The provider is busy — it resumes soon.',
+      breakAt: 'Taking a short break — it resumes at {time}.',
+      breakSoon: 'Taking a short break — it resumes soon.',
+      paused: 'Switched off — it is not taking any requests.'
     },
+    leftOut: 'Internal usage left out: {amount}',
     exclude: {
-      labelAdmin: 'Leave out internal usage',
-      labelOwner: "Leave out the site's own usage",
-      hintAdmin:
-        'Leaves out requests made by the {n} internal users you listed. Applies to every figure in the table: requests, tokens, usage value, earnings and errors. The settlement section below always counts all usage.',
-      hintOwner:
-        "Leaves out requests the site makes for its own testing and operations, so the figures show customer usage. Applies to every figure in the table, including earnings. Your settlement counts all usage.",
-      noneAdmin: 'No internal users listed yet',
+      label: 'Leave out internal usage',
+      hint: 'Leaves out requests from the {n} internal users you listed. Account owners never see internal usage.',
+      none: 'No internal users listed yet. Account owners never see internal usage.',
       chooseUsers: 'Choose internal users',
-      editUsers: 'Edit internal users',
-      excludedRowAdmin: 'Internal usage left out',
-      excludedRowOwner: "Site's own usage left out",
-      reconcileNote:
-        'Earnings in this table leave out that usage. Settlement counts all usage: add this row to the total to match it.'
+      editUsers: 'Edit internal users'
     },
-    health: {
-      windowLabel: 'Health details for',
-      range: {
-        '1h': 'Last hour',
-        '1d': 'Today',
-        '24h': 'Last 24h',
-        '7d': 'Last 7 days'
+    technical: {
+      title: 'Technical details, last 24 hours',
+      account: 'Account',
+      status: 'Status',
+      schedulingOff: 'scheduling off',
+      heldBackUntil: 'Held back until',
+      heldBack: {
+        limit: 'rate limit',
+        busy: 'overloaded',
+        break: 'temporarily unschedulable'
       },
-      show: 'Health details',
-      hide: 'Hide details',
-      requests: 'Successful requests',
-      errors: 'Errors',
-      errorRate: 'Error rate',
-      errorsByType: 'Errors by type',
-      noErrors: 'No errors',
-      ttft: 'Time to first token',
-      ttftValue: '{p50} typical, {p95} slowest 5%',
-      duration: 'Typical request time',
+      errorMessage: 'Error message',
+      requests: 'Requests',
+      requestsValue: '{ok} succeeded, {failed} failed ({rate})',
+      failuresByType: 'Failures by type',
       lastSuccess: 'Last success',
       lastError: 'Last error',
-      never: 'None in this window',
-      tokens: 'Tokens in / out / cache',
-      billed: 'Billed to users',
-      accountCost: 'Account cost',
-      officialCost: 'Usage value',
-      earnings: 'Earnings'
+      none: 'None'
+    },
+    errorCategory: {
+      rate_limit: 'Rate limit',
+      overloaded: 'Overloaded',
+      auth: 'Auth',
+      upstream_5xx: 'Upstream 5xx',
+      timeout: 'Timeout',
+      other: 'Other'
     },
     loading: 'Loading account usage',
     loadFailed: 'Could not load account usage',
@@ -119,25 +102,17 @@ export default {
     internalUsers: {
       title: 'Internal users',
       description:
-        'Requests from these users count as internal. With "Leave out internal usage" on, they are removed from this page. Account owners never see this list.',
+        'Requests from these users count as internal. They never show in account owners’ figures, and are left out of yours while "Leave out internal usage" is on.',
       label: 'User IDs',
       placeholder: 'For example 12, 48',
       hint: 'Separate IDs with commas. Up to {max} users.',
       current: 'Listed now',
-      empty: 'Nobody is listed. The toggle stays off until you add someone.',
+      empty: 'Nobody is listed. The switch stays off until you add someone.',
       save: 'Save list',
       saved: 'Internal users saved',
       invalid: 'Enter user IDs as whole numbers separated by commas',
       loadFailed: 'Could not load the internal user list',
       deletedUser: 'Deleted user'
-    },
-    errorCategory: {
-      rate_limit: 'Rate limit',
-      overloaded: 'Overloaded',
-      auth: 'Auth',
-      upstream_5xx: 'Upstream 5xx',
-      timeout: 'Timeout',
-      other: 'Other'
     }
   }
 }
