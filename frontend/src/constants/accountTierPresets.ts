@@ -80,7 +80,9 @@ const NO_ANTHROPIC_CONTROLS = {
 }
 
 // Anthropic: one subscription should look like one person running Claude Code.
-// Window caps follow the plans' 1 : 5 : 20 ratio (10 : 45 : 180 USD per 5h).
+// Window caps follow the plans' 1 : 5 : 20 ratio (10 : 45 : 200 USD per 5h, official
+// price). Measured against the provider-reported 5h utilisation, a full window is
+// worth roughly 27 / 135 / 550 USD, so each cap sits near one third of it.
 const WARMUP: AccountTierPresetDefinition = {
   id: 'warmup',
   badgeTone: 'amber',
@@ -144,7 +146,7 @@ const MAX20: AccountTierPresetDefinition = {
     session_idle_timeout_minutes: 10,
     base_rpm: 80,
     rpm_sticky_buffer: 15,
-    window_cost_limit: 180,
+    window_cost_limit: 200,
     window_cost_sticky_reserve: 20
   }
 }

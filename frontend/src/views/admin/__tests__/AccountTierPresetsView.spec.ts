@@ -231,7 +231,7 @@ describe('AccountTierPresetsView (Admin-only)', () => {
     const preview = wrapper.get('[data-testid="apply-preview-61"]').text()
     expect(preview).toContain('diffFields.concurrency: 2 → 8')
     expect(preview).toContain('diffFields.max_sessions: 1 → 8')
-    expect(preview).toContain('diffFields.window_cost_limit: 10 → 180')
+    expect(preview).toContain('diffFields.window_cost_limit: 10 → 200')
     await confirmApply(wrapper)
 
     expect(bulkUpdateMock).toHaveBeenCalledTimes(1)
@@ -247,7 +247,7 @@ describe('AccountTierPresetsView (Admin-only)', () => {
         base_rpm: 80,
         rpm_strategy: 'tiered',
         rpm_sticky_buffer: 15,
-        window_cost_limit: 180,
+        window_cost_limit: 200,
         window_cost_sticky_reserve: 20
       }
     })
@@ -436,7 +436,7 @@ describe('AccountTierPresetsView (Admin-only)', () => {
     expect((wrapper.get('[data-testid="editor-concurrency"]').element as HTMLInputElement).value).toBe('2')
     await wrapper.get('[data-testid="preset-card-max20"]').trigger('click')
     expect((wrapper.get('[data-testid="editor-max-sessions"]').element as HTMLInputElement).value).toBe('6')
-    expect((wrapper.get('[data-testid="editor-window-cost"]').element as HTMLInputElement).value).toBe('180')
+    expect((wrapper.get('[data-testid="editor-window-cost"]').element as HTMLInputElement).value).toBe('200')
 
     await wrapper.get('[data-testid="save-preset-template"]').trigger('click')
     expect(JSON.parse(globalThis.localStorage!.getItem(ACCOUNT_TIER_STORAGE_KEY)!)).toEqual({
