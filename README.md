@@ -893,7 +893,7 @@ Sub2API supports [Antigravity](https://antigravity.so/) accounts. After authoriz
 
 ### Antigravity CLI (`agy`), recommended for Gemini models
 
-Google's Antigravity CLI officially supports a custom Gemini-compatible endpoint with an API key, so users can use it instead of Claude Code. The Antigravity desktop app cannot; only the CLI can.
+Google's Antigravity CLI officially supports a custom Gemini-compatible endpoint with an API key, so users can use it instead of Claude Code. The Antigravity desktop app's own API-key setting only takes a Google Gemini key (requests go straight to Google), so use the CLI with this gateway.
 
 ```bash
 # ~/.gemini/antigravity-cli/settings.json  ->  { "modelProvider": "gemini" }
@@ -906,10 +906,27 @@ Through a custom endpoint the CLI uses the Gemini protocol only, so Claude 5.5 m
 
 ### Claude Code Configuration
 
+Claude Code picks a model per tier (Fable / Opus / Sonnet / Haiku). Set every tier so `/model` and background tasks never fall back to a Claude ID the group cannot serve. The Gemini 4 preset (the in-app guide and the CC Switch one-click import use the same mapping, defined in `frontend/src/utils/claudeModelSlots.ts`):
+
+| Claude Code tier | Gemini 4 preset | Claude 5.5 preset |
+|------------------|-----------------|-------------------|
+| Default (`ANTHROPIC_MODEL`) | `gemini-4-neon-high` | `claude-sonnet-5-5-high` |
+| Fable | `gemini-4-neon-xhigh` | `claude-fable-5-1` |
+| Opus | `gemini-4-carbon-high` | `claude-opus-5-5-high` |
+| Sonnet | `gemini-4-hydrogen-high` | `claude-sonnet-5-5-high` |
+| Haiku / background | `gemini-4-hydrogen-low` | `claude-sonnet-5-5-low` |
+
 ```bash
-export ANTHROPIC_BASE_URL="http://localhost:8080/antigravity"
+export ANTHROPIC_BASE_URL="http://localhost:8080/antigravity"   # no /v1
 export ANTHROPIC_AUTH_TOKEN="sk-xxx"
+export ANTHROPIC_MODEL="gemini-4-neon-high"
+export ANTHROPIC_DEFAULT_FABLE_MODEL="gemini-4-neon-xhigh"
+export ANTHROPIC_DEFAULT_OPUS_MODEL="gemini-4-carbon-high"
+export ANTHROPIC_DEFAULT_SONNET_MODEL="gemini-4-hydrogen-high"
+export ANTHROPIC_DEFAULT_HAIKU_MODEL="gemini-4-hydrogen-low"
 ```
+
+Without these variables Claude Code sends its own Claude IDs; Antigravity groups map those IDs to their Claude models (Fable 5.1, Opus 5.5, Sonnet 5.5).
 
 ### Account Settings
 

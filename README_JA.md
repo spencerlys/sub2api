@@ -690,9 +690,24 @@ Sub2API は [Antigravity](https://antigravity.so/) アカウントをサポー�
 
 ### Claude Code の設定
 
+Claude Code はティア（Fable / Opus / Sonnet / Haiku）ごとにモデルを選びます。`/model` やバックグラウンド処理がグループで提供できない Claude ID に戻らないよう、すべてのティアを設定してください。Gemini 4 プリセット（アプリ内ガイドと CC Switch ワンクリックインポートも同じ対応表 `frontend/src/utils/claudeModelSlots.ts` を使用）:
+
+| Claude Code ティア | Gemini 4 プリセット | Claude 5.5 プリセット |
+|--------------------|---------------------|-----------------------|
+| デフォルト（`ANTHROPIC_MODEL`） | `gemini-4-neon-high` | `claude-sonnet-5-5-high` |
+| Fable | `gemini-4-neon-xhigh` | `claude-fable-5-1` |
+| Opus | `gemini-4-carbon-high` | `claude-opus-5-5-high` |
+| Sonnet | `gemini-4-hydrogen-high` | `claude-sonnet-5-5-high` |
+| Haiku / バックグラウンド | `gemini-4-hydrogen-low` | `claude-sonnet-5-5-low` |
+
 ```bash
-export ANTHROPIC_BASE_URL="http://localhost:8080/antigravity"
+export ANTHROPIC_BASE_URL="http://localhost:8080/antigravity"   # /v1 は付けない
 export ANTHROPIC_AUTH_TOKEN="sk-xxx"
+export ANTHROPIC_MODEL="gemini-4-neon-high"
+export ANTHROPIC_DEFAULT_FABLE_MODEL="gemini-4-neon-xhigh"
+export ANTHROPIC_DEFAULT_OPUS_MODEL="gemini-4-carbon-high"
+export ANTHROPIC_DEFAULT_SONNET_MODEL="gemini-4-hydrogen-high"
+export ANTHROPIC_DEFAULT_HAIKU_MODEL="gemini-4-hydrogen-low"
 ```
 
 ### ハイブリッドスケジューリングモード

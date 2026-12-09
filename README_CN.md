@@ -805,7 +805,7 @@ Sub2API 支持 [Antigravity](https://antigravity.so/) 账户，授权后可通�
 
 ### Antigravity CLI（`agy`），Gemini 模型推荐
 
-Google 官方的 Antigravity CLI 支持「自定义 Gemini 兼容端点 + API Key」，用户可以用它代替 Claude Code。Antigravity 桌面端不支持，只有 CLI 可以。
+Google 官方的 Antigravity CLI 支持「自定义 Gemini 兼容端点 + API Key」，用户可以用它代替 Claude Code。Antigravity 桌面端自带的 API Key 设置只接受 Google 的 Gemini Key（请求直接发往 Google），因此请用 CLI 接入本网关。
 
 ```bash
 # ~/.gemini/antigravity-cli/settings.json  ->  { "modelProvider": "gemini" }
@@ -818,10 +818,27 @@ agy --model gemini-4-neon-high
 
 ### Claude Code 配置示例
 
+Claude Code 按档位（Fable / Opus / Sonnet / Haiku）选择模型。请把每个档位都配上，避免 `/model` 切换或后台任务回落到分组无法提供的 Claude 模型 ID。Gemini 4 预设如下（站内使用指南和 CC Switch 一键导入使用同一份映射，定义在 `frontend/src/utils/claudeModelSlots.ts`）：
+
+| Claude Code 档位 | Gemini 4 预设 | Claude 5.5 预设 |
+|------------------|---------------|-----------------|
+| 默认（`ANTHROPIC_MODEL`） | `gemini-4-neon-high` | `claude-sonnet-5-5-high` |
+| Fable | `gemini-4-neon-xhigh` | `claude-fable-5-1` |
+| Opus | `gemini-4-carbon-high` | `claude-opus-5-5-high` |
+| Sonnet | `gemini-4-hydrogen-high` | `claude-sonnet-5-5-high` |
+| Haiku / 后台任务 | `gemini-4-hydrogen-low` | `claude-sonnet-5-5-low` |
+
 ```bash
-export ANTHROPIC_BASE_URL="http://localhost:8080/antigravity"
+export ANTHROPIC_BASE_URL="http://localhost:8080/antigravity"   # 不要加 /v1
 export ANTHROPIC_AUTH_TOKEN="sk-xxx"
+export ANTHROPIC_MODEL="gemini-4-neon-high"
+export ANTHROPIC_DEFAULT_FABLE_MODEL="gemini-4-neon-xhigh"
+export ANTHROPIC_DEFAULT_OPUS_MODEL="gemini-4-carbon-high"
+export ANTHROPIC_DEFAULT_SONNET_MODEL="gemini-4-hydrogen-high"
+export ANTHROPIC_DEFAULT_HAIKU_MODEL="gemini-4-hydrogen-low"
 ```
+
+不设置这些变量时，Claude Code 会发送它自己的 Claude 模型 ID，Antigravity 分组会把这些 ID 映射到对应的 Claude 模型（Fable 5.1、Opus 5.5、Sonnet 5.5）。
 
 ### 账号设置
 
