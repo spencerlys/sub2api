@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { isOwnerAllowedAdminPath } from '@/router/roleHome'
 import AccountTierPresetsView from '../AccountTierPresetsView.vue'
+import { formatDateTimeToMinute } from '@/utils/format'
 import {
   ACCOUNT_TIER_STORAGE_KEY,
   LEGACY_V2_ACCOUNT_TIER_STORAGE_KEY,
@@ -161,6 +162,18 @@ const sampleAccounts = [
   }
 ]
 
+// The accounts API returns an estimate whole or not at all.
+function planEstimate(plan: 'pro' | 'max_5x' | 'max_20x') {
+  return {
+    plan,
+    full_window_usd: 127,
+    window_cost_usd: 39.21,
+    utilization: 0.31,
+    window_start: '2026-12-09T15:50:00Z',
+    measured_at: '2026-12-09T16:23:00Z'
+  }
+}
+
 async function confirmApply(wrapper: ReturnType<typeof mountView>) {
   await wrapper.get('[data-testid="confirm-apply"]').trigger('click')
   await flushPromises()
@@ -279,9 +292,9 @@ describe('AccountTierPresetsView (Admin-only)', () => {
   it('hints when the plan estimate is larger than the tier an account is on', async () => {
     listMock.mockResolvedValueOnce({
       items: sampleAccounts.map((acc) => {
-        if (acc.id === 53) return { ...acc, plan_estimate: { plan: 'max_5x' } }
-        if (acc.id === 62) return { ...acc, plan_estimate: { plan: 'max_5x' } }
-        if (acc.id === 61) return { ...acc, plan_estimate: { plan: 'pro' } }
+        if (acc.id === 53) return { ...acc, plan_estimate: planEstimate('max_5x') }
+        if (acc.id === 62) return { ...acc, plan_estimate: planEstimate('max_5x') }
+        if (acc.id === 61) return { ...acc, plan_estimate: planEstimate('pro') }
         return acc
       }),
       total: sampleAccounts.length
@@ -297,6 +310,53 @@ describe('AccountTierPresetsView (Admin-only)', () => {
     expect(wrapper.find('[data-testid="estimate-above-tier-61"]').exists()).toBe(true)
     // Nothing is applied from the estimate.
     expect(bulkUpdateMock).not.toHaveBeenCalled()
+  })
+
+  it('tags every account with its approximate subscription and the date it was added, newest first', async () => {
+    const items = sampleAccounts.map((acc) => {
+      // #61 is on Warmup limits, #62 on custom ones: both get a tag all the same.
+      if (acc.id === 61) return { ...acc, plan_estimate: planEstimate('max_5x'), created_at: '2026-12-04T06:32:00Z' }
+      if (acc.id === 72) return { ...acc, credentials: { plan_type: 'g1-ultra-lite-tier' } }
+      return acc
+    })
+    listMock.mockResolvedValueOnce({ items, total: items.length })
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(listMock).toHaveBeenCalledWith(1, 100, { sort_by: 'created_at', sort_order: 'desc' })
+    // Rows keep the order the list came in.
+    const rowIds = wrapper.findAll('[data-testid^="tier-account-row-"]').map((row) => row.attributes('data-testid'))
+    expect(rowIds).toEqual(['61', '53', '62', '63'].map((id) => `tier-account-row-${id}`))
+
+    // Estimated Claude plan, marked as an estimate.
+    const estimated = wrapper.get('[data-testid="plan-tag-61"] [data-testid="account-plan-label"]')
+    expect(estimated.attributes('data-plan-source')).toBe('estimate')
+    expect(estimated.text()).toBe('≈ Max 5x')
+    expect(wrapper.find('[data-testid="plan-unknown-61"]').exists()).toBe(false)
+
+    // Claude subscriptions without an estimate say so instead of showing nothing.
+    for (const id of [53, 62]) {
+      const unknown = wrapper.get(`[data-testid="plan-unknown-${id}"]`)
+      expect(unknown.text()).toBe('admin.accountTiers.planUnknown')
+      expect(unknown.attributes('title')).toBe('admin.accountTiers.planUnknownHint')
+    }
+    // An API key has no subscription: no tag at all.
+    expect(wrapper.find('[data-testid="plan-unknown-63"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="plan-tag-63"] [data-testid="account-plan-label"]').exists()).toBe(false)
+
+    // Date and time to the minute, in the viewer's locale and time zone.
+    const added = wrapper.get('[data-testid="added-at-61"]').text()
+    expect(added).toBe(formatDateTimeToMinute('2026-12-04T06:32:00Z'))
+    expect(added).toMatch(/2026/)
+    expect(added).toMatch(/\d{2}:32/)
+    expect(wrapper.get('[data-testid="added-at-53"]').text()).toBe('—')
+
+    // Other providers show the plan they report.
+    await wrapper.get('[data-testid="provider-tab-antigravity"]').trigger('click')
+    const reported = wrapper.get('[data-testid="plan-tag-72"] [data-testid="account-plan-label"]')
+    expect(reported.attributes('data-plan-source')).toBe('reported')
+    expect(reported.text()).toBe('Ultra')
+    expect(wrapper.find('[data-testid="plan-unknown-72"]').exists()).toBe(false)
   })
 
   it('does nothing when the preview is cancelled', async () => {

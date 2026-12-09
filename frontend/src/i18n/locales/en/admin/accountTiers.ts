@@ -145,8 +145,11 @@ export default {
       other: 'Kimi, Zhipu, DeepSeek, OpenCode and other API-key providers.'
     },
     estimateAboveTier: 'Estimated {plan} — still on {tier} limits',
+    planUnknown: 'Plan not known yet',
+    planUnknownHint: 'Anthropic does not report the plan. An estimate appears here after the account has served enough of one 5-hour window through this gateway.',
     columns: {
       account: 'Account',
+      addedAt: 'Added',
       currentTier: 'Detected Tier',
       scheduling: 'Priority / Concurrency / Load',
       rateControl: 'Sessions / RPM / 5h Cap',

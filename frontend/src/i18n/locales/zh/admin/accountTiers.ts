@@ -145,8 +145,11 @@ export default {
       other: 'Kimi、智谱、DeepSeek、OpenCode 等 API Key 服务商。'
     },
     estimateAboveTier: '估算为 {plan}，仍在用 {tier} 档位限额',
+    planUnknown: '套餐暂未知',
+    planUnknownHint: 'Anthropic 不会上报套餐。账号通过本网关用掉一个 5 小时窗口的足够用量后，这里会显示估算结果。',
     columns: {
       account: '账号',
+      addedAt: '添加时间',
       currentTier: '当前识别档位',
       scheduling: '优先级 / 并发 / 负载因子',
       rateControl: '会话 / RPM / 5h 限额',

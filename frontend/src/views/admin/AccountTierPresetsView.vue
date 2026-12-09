@@ -373,6 +373,7 @@
                   />
                 </th>
                 <th class="py-3 px-3">{{ t('admin.accountTiers.columns.account') }}</th>
+                <th class="py-3 px-3">{{ t('admin.accountTiers.columns.addedAt') }}</th>
                 <th class="py-3 px-3">{{ t('admin.accountTiers.columns.currentTier') }}</th>
                 <th class="py-3 px-3">{{ t('admin.accountTiers.columns.scheduling') }}</th>
                 <th class="py-3 px-3">{{ t('admin.accountTiers.columns.rateControl') }}</th>
@@ -422,8 +423,33 @@
                         }}
                       </span>
                     </div>
-                    <PlatformTypeBadge :platform="row.platform" :type="row.type" />
+                    <div class="flex flex-wrap items-center gap-1.5" :data-testid="`plan-tag-${row.id}`">
+                      <PlatformTypeBadge :platform="row.platform" :type="row.type" />
+                      <!-- Approximate subscription: the plan the provider reports, or the Claude estimate. -->
+                      <span
+                        v-if="planNotKnownYet(row)"
+                        class="inline-flex w-fit cursor-help items-center rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-gray-500 dark:bg-dark-700 dark:text-gray-400"
+                        :title="t('admin.accountTiers.planUnknownHint')"
+                        :data-testid="`plan-unknown-${row.id}`"
+                      >
+                        {{ t('admin.accountTiers.planUnknown') }}
+                      </span>
+                      <AccountPlanLabel
+                        v-else
+                        :platform="row.platform"
+                        :plan-type="accountPlanLabelType(row)"
+                        :estimate="row.plan_estimate"
+                      />
+                    </div>
                   </div>
+                </td>
+
+                <!-- Date and time the account was added -->
+                <td
+                  class="whitespace-nowrap py-3 px-3 text-xs text-gray-600 dark:text-gray-300"
+                  :data-testid="`added-at-${row.id}`"
+                >
+                  {{ (row.created_at && formatDateTimeToMinute(row.created_at)) || '—' }}
                 </td>
 
                 <!-- Detected Tier -->
@@ -589,6 +615,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import PlatformTypeBadge from '@/components/common/PlatformTypeBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
+import AccountPlanLabel from '@/components/account/AccountPlanLabel.vue'
 import {
   ACCOUNT_TIER_STORAGE_KEY,
   DEFAULT_ACTIVE_PRESET,
@@ -616,7 +643,8 @@ import {
   type TierFieldChange,
   type TierProvider
 } from '@/constants/accountTierPresets'
-import { claudePlanLabel } from '@/utils/accountPlan'
+import { accountPlanLabelType, claudePlanLabel } from '@/utils/accountPlan'
+import { formatDateTimeToMinute } from '@/utils/format'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -792,7 +820,8 @@ async function loadAccounts(): Promise<void> {
     let page = 1
     const pageSize = 100
     while (page <= 20) {
-      const res = await adminAPI.accounts.list(page, pageSize, { sort_by: 'id', sort_order: 'desc' })
+      // Newest first: the order accounts were added in, kept through every filter.
+      const res = await adminAPI.accounts.list(page, pageSize, { sort_by: 'created_at', sort_order: 'desc' })
       const batch = res?.items ?? []
       collected.push(...batch)
       if (collected.length >= (res?.total ?? batch.length) || batch.length < pageSize) {
@@ -837,6 +866,12 @@ function estimateAboveTierHint(row: AccountListItem): string {
     return ''
   }
   return t('admin.accountTiers.estimateAboveTier', { plan: claudePlanLabel(plan), tier: shortPresetLabel(tierId) })
+}
+
+// A Claude subscription whose plan the gateway cannot estimate yet: Anthropic does
+// not report the plan, and the estimate needs one 5-hour window with enough use.
+function planNotKnownYet(row: AccountListItem): boolean {
+  return isAnthropicSubscriptionAccount(row) && !claudePlanLabel(row.plan_estimate?.plan)
 }
 
 type PresetWarning = 'bufferNotBelowRpm' | 'reserveAboveLimit' | 'loadBelowConcurrency'
