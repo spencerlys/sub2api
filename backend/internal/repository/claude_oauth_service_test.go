@@ -87,7 +87,7 @@ func (s *ClaudeOAuthServiceSuite) TestGetOrganizationUUID() {
 				tt.handler(w, r)
 			}), nil)
 
-			client, ok := NewClaudeOAuthClient().(*claudeOAuthService)
+			client, ok := NewClaudeOAuthClient(nil).(*claudeOAuthService)
 			require.True(s.T(), ok, "type assertion failed")
 			s.client = client
 			s.client.baseURL = "http://in-process"
@@ -165,7 +165,7 @@ func (s *ClaudeOAuthServiceSuite) TestGetAuthorizationCode() {
 				tt.handler(w, r)
 			}), nil)
 
-			client, ok := NewClaudeOAuthClient().(*claudeOAuthService)
+			client, ok := NewClaudeOAuthClient(nil).(*claudeOAuthService)
 			require.True(s.T(), ok, "type assertion failed")
 			s.client = client
 			s.client.baseURL = "http://in-process"
@@ -270,7 +270,7 @@ func (s *ClaudeOAuthServiceSuite) TestExchangeCodeForToken() {
 				tt.handler(w, r)
 			}), nil)
 
-			client, ok := NewClaudeOAuthClient().(*claudeOAuthService)
+			client, ok := NewClaudeOAuthClient(nil).(*claudeOAuthService)
 			require.True(s.T(), ok, "type assertion failed")
 			s.client = client
 			s.client.tokenURL = "http://in-process/token"
@@ -367,7 +367,7 @@ func (s *ClaudeOAuthServiceSuite) TestRefreshToken() {
 				tt.handler(w, r)
 			}), nil)
 
-			client, ok := NewClaudeOAuthClient().(*claudeOAuthService)
+			client, ok := NewClaudeOAuthClient(nil).(*claudeOAuthService)
 			require.True(s.T(), ok, "type assertion failed")
 			s.client = client
 			s.client.tokenURL = "http://in-process/token"

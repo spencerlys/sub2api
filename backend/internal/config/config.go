@@ -1562,11 +1562,13 @@ type TLSFingerprintConfig struct {
 	// Profiles: 预定义的TLS指纹配置模板
 	// key 为模板名称，如 "claude_cli_v2", "chrome_120" 等
 	Profiles map[string]TLSProfileConfig `mapstructure:"profiles"`
-	// NextAccountIDs: 新指纹灰度名单（账号 ID）。名单内的账号启用 TLS 指纹且未绑定
-	// 自定义模板时，改用内置 "Built-in Claude Code 2.1.337" ClientHello
-	// （其余账号继续使用 "Built-in Default (Node.js 24.x)"）。
+	// NextAccountIDs: 新指纹灰度名单（账号 ID）。名单内的账号：
+	//   - 启用 TLS 指纹且未绑定自定义模板时，改用内置 "Built-in Claude Code 2.1.337"
+	//     ClientHello（其余账号继续使用 "Built-in Default (Node.js 24.x)"）；
+	//   - Claude OAuth token 刷新改用 CLI 指纹客户端（Claude Code ClientHello、
+	//     HTTP/1.1、无浏览器头），其余账号继续使用 Chrome 伪装客户端。
 	// 逗号分隔（环境变量 GATEWAY_TLS_FINGERPRINT_NEXT_ACCOUNT_IDS="12,34"）或 YAML 列表；
-	// "*" 表示全部账号；空（默认）表示不启用。
+	// "*" 表示全部账号（含新账号首次授权码换 token）；空（默认）表示不启用。
 	// 非正整数条目在启动时告警并忽略。
 	NextAccountIDs []string `mapstructure:"next_account_ids"`
 }

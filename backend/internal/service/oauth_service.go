@@ -317,7 +317,33 @@ func (s *OAuthService) RefreshAccountToken(ctx context.Context, account *Account
 		}
 	}
 
-	return s.RefreshToken(ctx, refreshToken, proxyURL)
+	return s.RefreshToken(WithClaudeOAuthAccountID(ctx, account.ID), refreshToken, proxyURL)
+}
+
+type claudeOAuthAccountIDContextKey struct{}
+
+// WithClaudeOAuthAccountID records which account a Claude OAuth token request
+// is made for. The OAuth client uses it to pick the token client for accounts
+// on gateway.tls_fingerprint.next_account_ids. Non-positive IDs are not recorded.
+func WithClaudeOAuthAccountID(ctx context.Context, accountID int64) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if accountID <= 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, claudeOAuthAccountIDContextKey{}, accountID)
+}
+
+// ClaudeOAuthAccountIDFromContext returns the account recorded by
+// WithClaudeOAuthAccountID. ok is false for requests that are not tied to an
+// existing account, such as the code exchange that creates a new one.
+func ClaudeOAuthAccountIDFromContext(ctx context.Context) (accountID int64, ok bool) {
+	if ctx == nil {
+		return 0, false
+	}
+	accountID, ok = ctx.Value(claudeOAuthAccountIDContextKey{}).(int64)
+	return accountID, ok
 }
 
 // Stop stops the session store cleanup goroutine

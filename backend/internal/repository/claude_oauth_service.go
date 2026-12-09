@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/oauth"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/proxyurl"
@@ -21,13 +22,17 @@ import (
 	"github.com/imroc/req/v3"
 )
 
-func NewClaudeOAuthClient() service.ClaudeOAuthClient {
-	return &claudeOAuthService{
+func NewClaudeOAuthClient(cfg *config.Config) service.ClaudeOAuthClient {
+	s := &claudeOAuthService{
 		baseURL:            "https://claude.ai",
 		tokenURL:           oauth.TokenURL,
 		clientFactory:      createReqClient,
 		tokenClientFactory: createTokenReqClient,
 	}
+	if cfg != nil {
+		s.tokenClientAccounts = cfg.Gateway.TLSFingerprint.NextAccounts()
+	}
+	return s
 }
 
 type claudeOAuthService struct {
@@ -35,15 +40,35 @@ type claudeOAuthService struct {
 	tokenURL      string
 	clientFactory func(proxyURL string) (*req.Client, error)
 	// tokenClientFactory serves the token endpoint (code exchange / refresh), which
-	// the real CLI calls itself (axios on Bun). nil falls back to clientFactory.
+	// the real CLI calls itself (axios on Bun), for the accounts selected by
+	// tokenClientAccounts. nil falls back to clientFactory.
 	tokenClientFactory func(proxyURL string) (*req.Client, error)
+	// tokenClientAccounts is gateway.tls_fingerprint.next_account_ids. The zero
+	// value selects nobody: every token request keeps using clientFactory.
+	tokenClientAccounts config.AccountIDSet
 }
 
-func (s *claudeOAuthService) tokenClient(proxyURL string) (*req.Client, error) {
-	if s.tokenClientFactory != nil {
+// tokenClient picks the client for the token endpoint. Refreshes for accounts
+// on the next-account list use tokenClientFactory; every other refresh, and the
+// code exchange that creates a new account (no account ID yet) unless the list
+// is "*", keeps the claude.ai browser client.
+func (s *claudeOAuthService) tokenClient(ctx context.Context, proxyURL string) (*req.Client, error) {
+	if s.tokenClientFactory != nil && s.useCLITokenClient(ctx) {
 		return s.tokenClientFactory(proxyURL)
 	}
 	return s.clientFactory(proxyURL)
+}
+
+func (s *claudeOAuthService) useCLITokenClient(ctx context.Context) bool {
+	if s.tokenClientAccounts.All() {
+		return true
+	}
+	accountID, ok := service.ClaudeOAuthAccountIDFromContext(ctx)
+	if !ok || !s.tokenClientAccounts.Contains(accountID) {
+		return false
+	}
+	logger.LegacyPrintf("repository.claude_oauth", "[OAuth] Token request for account %d uses the CLI-fingerprint client (%s)", accountID, tlsfingerprint.ClaudeCodeProfileName)
+	return true
 }
 
 func (s *claudeOAuthService) GetOrganizationUUID(ctx context.Context, sessionKey, proxyURL string) (string, error) {
@@ -186,7 +211,7 @@ func (s *claudeOAuthService) GetAuthorizationCode(ctx context.Context, sessionKe
 }
 
 func (s *claudeOAuthService) ExchangeCodeForToken(ctx context.Context, code, codeVerifier, state, proxyURL string, isSetupToken bool) (*oauth.TokenResponse, error) {
-	client, err := s.tokenClient(proxyURL)
+	client, err := s.tokenClient(ctx, proxyURL)
 	if err != nil {
 		return nil, fmt.Errorf("create HTTP client: %w", err)
 	}
@@ -242,7 +267,7 @@ func (s *claudeOAuthService) ExchangeCodeForToken(ctx context.Context, code, cod
 }
 
 func (s *claudeOAuthService) RefreshToken(ctx context.Context, refreshToken, proxyURL string) (*oauth.TokenResponse, error) {
-	client, err := s.tokenClient(proxyURL)
+	client, err := s.tokenClient(ctx, proxyURL)
 	if err != nil {
 		return nil, fmt.Errorf("create HTTP client: %w", err)
 	}
@@ -298,7 +323,8 @@ func createReqClient(proxyURL string) (*req.Client, error) {
 // impersonation used for the claude.ai browser steps: Chrome 120 TLS + h2 +
 // sec-ch-ua/sec-fetch/zh-CN headers under an axios User-Agent is an impossible
 // client. Use the built-in Claude Code 2.1.337 ClientHello over HTTP/1.1 instead;
-// the hook also applies inside HTTP CONNECT and SOCKS5 tunnels.
+// the hook also applies inside HTTP CONNECT and SOCKS5 tunnels. Only accounts on
+// gateway.tls_fingerprint.next_account_ids use this client (see tokenClient).
 func createTokenReqClient(proxyURL string) (*req.Client, error) {
 	client := req.C().
 		SetTimeout(60 * time.Second).
