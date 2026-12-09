@@ -158,12 +158,32 @@ export default {
     },
     ownerEarnings: {
       title: 'My earnings',
+      unpaid: 'Not yet paid to you',
+      earnedIn: {
+        today: 'You earned {amount} today.',
+        yesterday: 'You earned {amount} yesterday.',
+        this_month: 'You earned {amount} this month.',
+        last_month: 'You earned {amount} last month.',
+        last_7d: 'You earned {amount} in the last 7 days.',
+        last_30d: 'You earned {amount} in the last 30 days.',
+        all: 'You have earned {amount} in total.',
+        custom: 'You earned {amount} from {start} to {end}.'
+      },
+      paid: '{amount} has been paid to you so far.',
+      paidNone: 'Nothing has been paid to you yet.',
+      summary: '{earned} {paid}',
+      behind: 'Some recent use is not counted yet, so these amounts may be a little low for now.',
+      details: 'Details',
+      earned: 'Earned',
       requests: 'Requests',
-      officialCost: 'Total cost (official price)',
-      earnings: 'Earnings this period',
-      paidTotal: 'Paid out (all time)',
-      unpaid: 'Unpaid (all time)',
-      loadFailed: 'Failed to load earnings'
+      officialCost: 'Usage at official list prices',
+      paidSoFar: 'Paid to you so far',
+      emptyTitle: 'No earnings yet',
+      emptyDescription: 'When people use your accounts, what you earn shows up here.',
+      loading: 'Loading your earnings',
+      loadFailed: 'Could not load your earnings',
+      loadFailedHint: 'Check your connection, then try again.',
+      retry: 'Try again'
     }
   }
 }

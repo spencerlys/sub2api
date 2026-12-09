@@ -157,12 +157,32 @@ export default {
     },
     ownerEarnings: {
       title: '我的收益',
-      requests: '请求数',
-      officialCost: '总成本（官方价）',
-      earnings: '本期收益',
-      paidTotal: '已打款（累计）',
-      unpaid: '未打款（累计）',
-      loadFailed: '加载收益失败'
+      unpaid: '还没付给你',
+      earnedIn: {
+        today: '今天你赚了 {amount}。',
+        yesterday: '昨天你赚了 {amount}。',
+        this_month: '本月你赚了 {amount}。',
+        last_month: '上个月你赚了 {amount}。',
+        last_7d: '最近 7 天你赚了 {amount}。',
+        last_30d: '最近 30 天你赚了 {amount}。',
+        all: '你一共赚了 {amount}。',
+        custom: '{start}至{end}你赚了 {amount}。'
+      },
+      paid: '目前已付给你 {amount}。',
+      paidNone: '目前还没有付款给你。',
+      summary: '{earned}{paid}',
+      behind: '最近的部分用量还没算进来，这些金额暂时可能偏低。',
+      details: '详情',
+      earned: '赚到',
+      requests: '请求次数',
+      officialCost: '按官方标价计算的用量',
+      paidSoFar: '目前已付给你',
+      emptyTitle: '还没有收益',
+      emptyDescription: '有人使用你的账号后，你赚到的钱会显示在这里。',
+      loading: '正在加载收益',
+      loadFailed: '收益加载失败',
+      loadFailedHint: '请检查网络连接后重试。',
+      retry: '重试'
     }
   }
 }
