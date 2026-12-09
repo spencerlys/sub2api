@@ -2,8 +2,8 @@ package service
 
 import (
 	"context"
-	"math/rand/v2"
 	"net/http"
+	"sort"
 	"sync"
 	"time"
 
@@ -146,8 +146,13 @@ func (s *TLSFingerprintProfileService) GetProfileByID(id int64) *tlsfingerprint.
 	return nil
 }
 
-// getRandomProfile 从本地缓存中随机选择一个 Profile
-func (s *TLSFingerprintProfileService) getRandomProfile() *tlsfingerprint.Profile {
+// getRandomProfile 为账号"随机"分配一个 Profile（profile_id = -1）。
+//
+// 分配按账号 ID 确定性地散列到按 ID 排序的模板列表上：同一账号在模板集合不变时
+// 始终得到同一个 Profile，不同账号之间分散。此前每次调用都 rand.IntN，
+// 导致同一账号的相邻请求（以及同一请求的 count_tokens / 用量查询）呈现不同的
+// ClientHello，并为每个模板各建一个连接池——单账号多指纹本身就是异常信号。
+func (s *TLSFingerprintProfileService) getRandomProfile(accountID int64) *tlsfingerprint.Profile {
 	s.localMu.RLock()
 	defer s.localMu.RUnlock()
 
@@ -155,7 +160,7 @@ func (s *TLSFingerprintProfileService) getRandomProfile() *tlsfingerprint.Profil
 		return nil
 	}
 
-	// 收集所有 profile
+	// 收集所有 profile，按 ID 排序保证与 map 迭代顺序无关
 	profiles := make([]*model.TLSFingerprintProfile, 0, len(s.localCache))
 	for _, p := range s.localCache {
 		if p != nil {
@@ -165,8 +170,22 @@ func (s *TLSFingerprintProfileService) getRandomProfile() *tlsfingerprint.Profil
 	if len(profiles) == 0 {
 		return nil
 	}
+	sort.Slice(profiles, func(i, j int) bool { return profiles[i].ID < profiles[j].ID })
 
-	return profiles[rand.IntN(len(profiles))].ToTLSProfile()
+	return profiles[stableAccountBucket(accountID, len(profiles))].ToTLSProfile()
+}
+
+// stableAccountBucket maps an account ID onto [0, n) with a fixed mixing function
+// (splitmix64 finaliser), so the choice survives restarts and differs across accounts.
+func stableAccountBucket(accountID int64, n int) int {
+	if n <= 1 {
+		return 0
+	}
+	x := uint64(accountID) + 0x9e3779b97f4a7c15
+	x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9
+	x = (x ^ (x >> 27)) * 0x94d049bb133111eb
+	x ^= x >> 31
+	return int(x % uint64(n))
 }
 
 // ResolveTLSProfile 根据 Account 的配置解析出运行时 TLS Profile
@@ -175,6 +194,7 @@ func (s *TLSFingerprintProfileService) getRandomProfile() *tlsfingerprint.Profil
 //  1. 未启用 TLS 指纹 → 返回 nil（不伪装）
 //  2. 启用 + 绑定了 profile_id → 从缓存查找对应 profile
 //  3. 启用 + 未绑定或找不到 → 返回空 Profile（使用代码内置默认值）
+//
 // ResolveTLSProfile 解析账号应使用的 TLS 指纹 Profile。
 // 若服务或账号为 nil、或账号未启用 TLS 指纹，返回 nil（调用方走常规 Do 请求）。
 func (s *TLSFingerprintProfileService) ResolveTLSProfile(account *Account) *tlsfingerprint.Profile {
@@ -188,8 +208,8 @@ func (s *TLSFingerprintProfileService) ResolveTLSProfile(account *Account) *tlsf
 		}
 	}
 	if id == -1 {
-		// 随机选择一个 profile
-		if p := s.getRandomProfile(); p != nil {
+		// 按账号稳定地"随机"选择一个 profile
+		if p := s.getRandomProfile(account.ID); p != nil {
 			return p
 		}
 	}
@@ -248,10 +268,9 @@ func (s *TLSFingerprintProfileService) invalidateAndNotify(ctx context.Context) 
 	}
 
 	if err := s.reloadFromDB(ctx); err != nil {
-		logger.LegacyPrintf("service.tls_fp_profile", "[TLSFPProfileService] Failed to refresh local cache: %v", err)
-		s.localMu.Lock()
-		s.localCache = make(map[int64]*model.TLSFingerprintProfile)
-		s.localMu.Unlock()
+		// 保留上一份本地缓存：清空会让所有绑定了模板的账号静默切换到内置默认指纹
+		// （同一账号指纹突变），而沿用旧值只是延迟生效，下一次刷新/通知即可纠正。
+		logger.LegacyPrintf("service.tls_fp_profile", "[TLSFPProfileService] Failed to refresh local cache, keeping previous profiles: %v", err)
 	}
 
 	if s.cache != nil {
