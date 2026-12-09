@@ -639,3 +639,49 @@ func TestHTTPProxyDialer_TunnelsFingerprintedHello(t *testing.T) {
 		t.Fatal("timed out waiting for tunnelled ClientHello")
 	}
 }
+
+func TestHandshake_DefaultProfileNegotiatesPostQuantumKeyShare(t *testing.T) {
+	cert, pool := newTestCert(t, "api.example.test")
+	addr, states := startTLSServer(t, &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"http/1.1"}})
+	conn, err := dialLocal(t, nil, addr, "api.example.test:443", withRootCAs(pool))
+	if err != nil {
+		t.Fatalf("handshake failed: %v", err)
+	}
+	_ = conn.Close()
+	select {
+	case st := <-states:
+		if st.CurveID != tls.X25519MLKEM768 {
+			t.Fatalf("server negotiated group %v, want X25519MLKEM768", st.CurveID)
+		}
+		if st.NegotiatedProtocol != "http/1.1" {
+			t.Fatalf("ALPN %q, want http/1.1", st.NegotiatedProtocol)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("server did not complete handshake")
+	}
+}
+
+// The real Claude Code ClientHello as captured from the CLI binary; the default
+// profile must reproduce it field by field, not just by hash.
+func TestLocalCapture_DefaultMatchesCapturedClaudeCode(t *testing.T) {
+	h := captureHello(t, nil)
+	want := map[string]string{
+		"extensions": "0,23,65281,10,11,35,16,5,13,18,51,45,43",
+		"curves":     "4588,29,23,24",
+		"keyShares":  "4588,29",
+		"sigAlgs":    "1027,2052,1025,1283,2053,1281,2054,1537,2055,1539,513",
+		"versions":   "772,771",
+	}
+	got := map[string]string{
+		"extensions": joinU16(h.extensions, ","),
+		"curves":     joinU16(h.curves, ","),
+		"keyShares":  joinU16(h.keyShares, ","),
+		"sigAlgs":    joinU16(h.sigAlgs, ","),
+		"versions":   joinU16(h.versions, ","),
+	}
+	for k, w := range want {
+		if got[k] != w {
+			t.Errorf("%s = %s, want %s", k, got[k], w)
+		}
+	}
+}
