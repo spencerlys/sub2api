@@ -607,6 +607,9 @@ func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpA
 		// 注册邮箱精确黑名单
 		adminSettings.GET("/registration-email-blacklist", h.Admin.Setting.GetRegistrationEmailBlacklist)
 		adminSettings.PUT("/registration-email-blacklist", h.Admin.Setting.UpdateRegistrationEmailBlacklist)
+		// 账号健康“排除内部用量”的内部用户名单（仅管理员）
+		adminSettings.GET("/account-health-internal-users", h.Admin.Account.GetHealthInternalUsers)
+		adminSettings.PUT("/account-health-internal-users", h.Admin.Account.UpdateHealthInternalUsers)
 		// 面板 API 限流配置
 		adminSettings.GET("/panel-rate-limit", h.Admin.Setting.GetPanelRateLimitSettings)
 		adminSettings.PUT("/panel-rate-limit", h.Admin.Setting.UpdatePanelRateLimitSettings)

@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"strings"
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
@@ -43,10 +45,17 @@ const accountHealthErrorCategorySQL = `CASE
     ELSE 'other'
   END`
 
+// accountHealthExcludeUsersSQL 排除内部用户的过滤条件（$n 为用户 ID 数组，空数组不排除；用户为空的记录保留）。
+// 请求用户只作为过滤条件，从不出现在 SELECT 结果中。
+func accountHealthExcludeUsersSQL(column string, param int) string {
+	return fmt.Sprintf("NOT COALESCE(%s = ANY($%d), FALSE)", column, param)
+}
+
 // accountHealthErrorsQuery 只统计归因到账户的服务方错误（error_owner=provider），
 // 排除 count_tokens 与用户侧业务限制；未到达账户的错误没有 account_id，不在范围内。
+// $4 为要排除的内部用户（与用量同一口径）。
 // 索引：idx_ops_error_logs_account_time (account_id, created_at DESC) WHERE account_id IS NOT NULL。
-const accountHealthErrorsQuery = `
+var accountHealthErrorsQuery = `
 WITH e AS (
   SELECT id, account_id, created_at,
     ` + accountHealthErrorCodeSQL + ` AS code,
@@ -57,6 +66,7 @@ WITH e AS (
     AND is_count_tokens = FALSE
     AND is_business_limited = FALSE
     AND error_owner = 'provider'
+    AND ` + accountHealthExcludeUsersSQL("user_id", 4) + `
 ),
 agg AS (
   SELECT account_id,
@@ -86,6 +96,7 @@ const accountHealthAccountCostSQL = `COALESCE(account_stats_cost, total_cost) * 
 
 // accountHealthUsageQuery 成功请求聚合；TTFT 只取流式请求。官方价、账户成本与按精确账本（usage_cost_splits）的应付
 // （口径见 ownerPayoutJoinSQL）：拆分以 LATERAL 子查询按主键关联，只暴露金额列，不引入用户身份。
+// $4 为要排除的内部用户。明细窗口最长 7 天，百分位只在该窗口内计算。
 // 索引：idx_usage_logs_account_created_at (account_id, created_at)。
 var accountHealthUsageQuery = `
 SELECT account_id,
@@ -109,6 +120,7 @@ LEFT JOIN LATERAL (
 ` + ownerPayoutJoinSQL("usage_logs") + `
 WHERE account_id = ANY($1)
   AND created_at >= $2 AND created_at < $3
+  AND ` + accountHealthExcludeUsersSQL("usage_logs.user_id", 4) + `
 GROUP BY account_id`
 
 // ListAccountHealthAccounts 列出范围内账户的状态列；所有者请求由 ownerAccountScope 限定为本人，
@@ -148,12 +160,20 @@ func (r *accountHealthRepository) ListAccountHealthAccounts(ctx context.Context,
 	return out, nil
 }
 
-func (r *accountHealthRepository) AggregateAccountHealthUsage(ctx context.Context, accountIDs []int64, start, end time.Time) (out map[int64]*service.AccountHealthUsage, err error) {
+// int64ArrayParam 空名单也传空数组（= ANY('{}') 恒为假），避免 NULL 数组。
+func int64ArrayParam(ids []int64) interface{} {
+	if ids == nil {
+		ids = []int64{}
+	}
+	return pq.Array(ids)
+}
+
+func (r *accountHealthRepository) AggregateAccountHealthUsage(ctx context.Context, accountIDs []int64, start, end time.Time, excludeUserIDs []int64) (out map[int64]*service.AccountHealthUsage, err error) {
 	out = make(map[int64]*service.AccountHealthUsage, len(accountIDs))
 	if len(accountIDs) == 0 {
 		return out, nil
 	}
-	rows, err := r.sql.QueryContext(ctx, accountHealthUsageQuery, pq.Array(accountIDs), start, end)
+	rows, err := r.sql.QueryContext(ctx, accountHealthUsageQuery, pq.Array(accountIDs), start, end, int64ArrayParam(excludeUserIDs))
 	if err != nil {
 		return nil, err
 	}
@@ -183,12 +203,12 @@ func (r *accountHealthRepository) AggregateAccountHealthUsage(ctx context.Contex
 	return out, rows.Err()
 }
 
-func (r *accountHealthRepository) AggregateAccountHealthErrors(ctx context.Context, accountIDs []int64, start, end time.Time) (out map[int64]*service.AccountHealthErrors, err error) {
+func (r *accountHealthRepository) AggregateAccountHealthErrors(ctx context.Context, accountIDs []int64, start, end time.Time, excludeUserIDs []int64) (out map[int64]*service.AccountHealthErrors, err error) {
 	out = make(map[int64]*service.AccountHealthErrors, len(accountIDs))
 	if len(accountIDs) == 0 {
 		return out, nil
 	}
-	rows, err := r.sql.QueryContext(ctx, accountHealthErrorsQuery, pq.Array(accountIDs), start, end)
+	rows, err := r.sql.QueryContext(ctx, accountHealthErrorsQuery, pq.Array(accountIDs), start, end, int64ArrayParam(excludeUserIDs))
 	if err != nil {
 		return nil, err
 	}
@@ -245,6 +265,111 @@ func (r *accountHealthRepository) ListAccountOwnerLabels(ctx context.Context, ow
 			return nil, err
 		}
 		out[o.UserID] = o
+	}
+	return out, rows.Err()
+}
+
+// accountHealthWindowMeasures 矩阵每个窗口的度量（列顺序即扫描顺序）。
+var accountHealthWindowMeasures = []struct{ name, sum, cast string }{
+	{"requests", "", ""},
+	{"tokens_in", "input_tokens", ""},
+	{"tokens_out", "output_tokens", ""},
+	{"tokens_cache", "cache_tokens", ""},
+	{"cost", "billed_cost", "::double precision"},
+	{"official_cost", "total_cost", "::double precision"},
+	{"account_cost", "account_cost", "::double precision"},
+	{"earnings", "earnings", "::double precision"},
+}
+
+// accountHealthWindowAggSQL 单个度量在一个窗口与部分上的 FILTER 聚合（FILTER 须紧跟聚合函数）。
+func accountHealthWindowAggSQL(sum, cast, filter string) string {
+	if sum == "" {
+		return "COUNT(*) FILTER (WHERE " + filter + ")"
+	}
+	return "COALESCE(SUM(" + sum + ") FILTER (WHERE " + filter + "), 0)" + cast
+}
+
+// accountHealthWindowsQueryFor 生成矩阵查询：对 [最早窗口起点 $2, $3) 的 usage_logs 只扫描一次，
+// 每个窗口 × {保留, 内部} × 度量为一个 FILTER 聚合。窗口起点依次为 $5..$(4+n)，$4 为内部用户名单
+// （空数组时全部计入“保留”）。金额口径与明细查询、结算一致（ownerPayoutJoinSQL / ownerEarningsSQL），
+// 拆分按主键关联且只取金额列；请求用户只参与 internal 判断，不出现在结果中。
+// 索引：idx_usage_logs_account_created_at (account_id, created_at)，按账户做时间范围扫描。
+func accountHealthWindowsQueryFor(n int) string {
+	var cols strings.Builder
+	for w := 0; w < n; w++ {
+		for _, part := range []string{"NOT internal", "internal"} {
+			for _, m := range accountHealthWindowMeasures {
+				cols.WriteString(",\n  " + accountHealthWindowAggSQL(m.sum, m.cast, fmt.Sprintf("created_at >= $%d AND %s", w+5, part)))
+			}
+		}
+	}
+	return `
+WITH u AS (
+  SELECT usage_logs.account_id, usage_logs.created_at,
+    COALESCE(usage_logs.user_id = ANY($4), FALSE) AS internal,
+    usage_logs.input_tokens, usage_logs.output_tokens,
+    (usage_logs.cache_creation_tokens + usage_logs.cache_read_tokens) AS cache_tokens,
+    usage_logs.actual_cost AS billed_cost,
+    usage_logs.total_cost,
+    (` + accountHealthAccountCostSQL + `) AS account_cost,
+    ` + ownerEarningsSQL(accountHealthAccountCostSQL, "sp") + ` AS earnings
+  FROM usage_logs
+  LEFT JOIN LATERAL (
+    SELECT s.paid_cost, s.actual_cost FROM usage_cost_splits s WHERE s.usage_log_id = usage_logs.id
+  ) sp ON TRUE
+  ` + ownerPayoutJoinSQL("usage_logs") + `
+  WHERE usage_logs.account_id = ANY($1)
+    AND usage_logs.created_at >= $2 AND usage_logs.created_at < $3
+)
+SELECT account_id` + cols.String() + `
+FROM u
+GROUP BY account_id`
+}
+
+// AggregateAccountHealthWindows 一次条件聚合得出每个账户每个窗口的用量（见 accountHealthWindowsQueryFor）。
+func (r *accountHealthRepository) AggregateAccountHealthWindows(ctx context.Context, accountIDs []int64, windows []service.AccountHealthWindowBound, end time.Time, excludeUserIDs []int64) (out map[int64]*service.AccountHealthWindowUsage, err error) {
+	out = make(map[int64]*service.AccountHealthWindowUsage, len(accountIDs))
+	if len(accountIDs) == 0 || len(windows) == 0 {
+		return out, nil
+	}
+	scanStart := windows[0].Start
+	for _, w := range windows[1:] {
+		if w.Start.Before(scanStart) {
+			scanStart = w.Start
+		}
+	}
+	args := []interface{}{pq.Array(accountIDs), scanStart, end, int64ArrayParam(excludeUserIDs)}
+	for _, w := range windows {
+		args = append(args, w.Start)
+	}
+	rows, err := r.sql.QueryContext(ctx, accountHealthWindowsQueryFor(len(windows)), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if closeErr := rows.Close(); closeErr != nil && err == nil {
+			err = closeErr
+		}
+	}()
+	for rows.Next() {
+		var id int64
+		sums := make([]service.AccountHealthWindowSums, len(windows)*2)
+		dest := []interface{}{&id}
+		for i := range sums {
+			s := &sums[i]
+			dest = append(dest, &s.Requests, &s.TokensIn, &s.TokensOut, &s.TokensCache, &s.Cost, &s.OfficialCost, &s.AccountCost, &s.Earnings)
+		}
+		if err := rows.Scan(dest...); err != nil {
+			return nil, err
+		}
+		u := &service.AccountHealthWindowUsage{
+			Kept:     make(map[string]service.AccountHealthWindowSums, len(windows)),
+			Excluded: make(map[string]service.AccountHealthWindowSums, len(windows)),
+		}
+		for i, w := range windows {
+			u.Kept[w.Key], u.Excluded[w.Key] = sums[2*i], sums[2*i+1]
+		}
+		out[id] = u
 	}
 	return out, rows.Err()
 }

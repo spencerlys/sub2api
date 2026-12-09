@@ -299,7 +299,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	idempotencyCoordinator := service.ProvideIdempotencyCoordinator(idempotencyRepository, configConfig)
 	claudeResetCreditService := service.ProvideClaudeResetCreditService(accountRepository, claudeTokenProvider, proxyRepository, settingService, idempotencyCoordinator, leaderLockCache)
 	accountHealthRepository := repository.NewAccountHealthRepository(client, db)
-	accountHealthService := service.NewAccountHealthService(accountHealthRepository)
+	accountHealthService := service.NewAccountHealthService(accountHealthRepository, settingRepository)
 	ownerSettlementRepository := repository.NewOwnerSettlementRepository(client, db)
 	usageCostLedgerRepository := repository.NewUsageCostLedgerRepository(db)
 	usageCostLedgerService := service.ProvideUsageCostLedgerService(usageCostLedgerRepository, leaderLockCache, db)

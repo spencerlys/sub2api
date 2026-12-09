@@ -122,7 +122,7 @@ func TestAccountHealthRepository_ScopeCategoriesAndPercentiles(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	usage, err := repo.AggregateAccountHealthUsage(ctx, []int64{accA.ID, accB.ID}, start, end)
+	usage, err := repo.AggregateAccountHealthUsage(ctx, []int64{accA.ID, accB.ID}, start, end, nil)
 	require.NoError(t, err)
 	a := usage[accA.ID]
 	require.NotNil(t, a)
@@ -141,7 +141,7 @@ func TestAccountHealthRepository_ScopeCategoriesAndPercentiles(t *testing.T) {
 	require.True(t, a.LastSuccessAt.Equal(start.Add(10*time.Minute)))
 	require.EqualValues(t, 1, usage[accB.ID].RequestsOK)
 
-	errs, err := repo.AggregateAccountHealthErrors(ctx, []int64{accA.ID}, start, end)
+	errs, err := repo.AggregateAccountHealthErrors(ctx, []int64{accA.ID}, start, end, nil)
 	require.NoError(t, err)
 	require.NotContains(t, errs, accB.ID)
 	e := errs[accA.ID]
@@ -153,9 +153,41 @@ func TestAccountHealthRepository_ScopeCategoriesAndPercentiles(t *testing.T) {
 	require.Equal(t, 400, *e.LastErrorStatus)
 	require.True(t, e.LastErrorAt.Equal(in.Add(time.Minute)))
 
+	// 排除内部用户：全部用量来自 ownerB，排除后为空；错误中无用户的记录保留，归属 ownerB 的被排除。
+	usage, err = repo.AggregateAccountHealthUsage(ctx, []int64{accA.ID}, start, end, []int64{ownerB.ID})
+	require.NoError(t, err)
+	require.NotContains(t, usage, accA.ID)
+	_, err = integrationDB.ExecContext(ctx, `INSERT INTO ops_error_logs
+		(account_id, user_id, error_phase, error_type, error_owner, severity, status_code, upstream_status_code, is_count_tokens, is_business_limited, created_at)
+		VALUES ($1,$2,'upstream','upstream_error','provider','P1',429,429,FALSE,FALSE,$3)`, accA.ID, ownerB.ID, in)
+	require.NoError(t, err)
+	errs, err = repo.AggregateAccountHealthErrors(ctx, []int64{accA.ID}, start, end, nil)
+	require.NoError(t, err)
+	require.EqualValues(t, 10, errs[accA.ID].Total)
+	errs, err = repo.AggregateAccountHealthErrors(ctx, []int64{accA.ID}, start, end, []int64{ownerB.ID})
+	require.NoError(t, err)
+	require.EqualValues(t, 9, errs[accA.ID].Total)
+
+	// 矩阵：一次扫描，各窗口独立计数；排除时整体移入“内部”部分。
+	bounds := []service.AccountHealthWindowBound{{Key: "wide", Start: start}, {Key: "narrow", Start: start.Add(5*time.Minute + 30*time.Second)}}
+	matrix, err := repo.AggregateAccountHealthWindows(ctx, []int64{accA.ID, accB.ID}, bounds, end, nil)
+	require.NoError(t, err)
+	require.EqualValues(t, 6, matrix[accA.ID].Kept["wide"].Requests)
+	require.EqualValues(t, 600, matrix[accA.ID].Kept["wide"].TokensIn)
+	require.EqualValues(t, 150, matrix[accA.ID].Kept["wide"].TokensCache)
+	require.InDelta(t, 3.0, matrix[accA.ID].Kept["wide"].OfficialCost, 1e-9)
+	require.EqualValues(t, 1, matrix[accA.ID].Kept["narrow"].Requests)
+	require.EqualValues(t, 1, matrix[accB.ID].Kept["wide"].Requests)
+	matrix, err = repo.AggregateAccountHealthWindows(ctx, []int64{accA.ID}, bounds, end, []int64{ownerB.ID})
+	require.NoError(t, err)
+	require.Zero(t, matrix[accA.ID].Kept["wide"].Requests)
+	require.EqualValues(t, 6, matrix[accA.ID].Excluded["wide"].Requests)
+	require.EqualValues(t, 1, matrix[accA.ID].Excluded["narrow"].Requests)
+
 	// 服务层：所有者传入他人筛选也只得到本人账户。
-	report, err := service.NewAccountHealthService(repo).GetAccountHealth(ownerCtx(ownerA.ID), "7d", &ownerB.ID)
+	report, err := service.NewAccountHealthService(repo, nil).GetAccountHealth(ownerCtx(ownerA.ID), service.AccountHealthQuery{Range: "7d", OwnerUserID: &ownerB.ID, IncludeWindows: true})
 	require.NoError(t, err)
 	require.Len(t, report.Items, 1)
 	require.Equal(t, accA.ID, report.Items[0].ID)
+	require.Len(t, report.Items[0].Windows, 5)
 }

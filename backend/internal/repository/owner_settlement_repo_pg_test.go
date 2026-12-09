@@ -300,12 +300,34 @@ func TestOwnerSettlementPostgresEndToEnd(t *testing.T) {
 	require.Zero(t, splitStats.PendingRequests)
 
 	// 账号健康页的每账户应付。
-	health, err := NewAccountHealthRepository(client, db).AggregateAccountHealthUsage(ctx, []int64{1000, 2000}, feb.Start, feb.End)
+	health, err := NewAccountHealthRepository(client, db).AggregateAccountHealthUsage(ctx, []int64{1000, 2000}, feb.Start, feb.End, nil)
 	require.NoError(t, err)
 	require.InDelta(t, 73, health[2000].OfficialCost, 1e-9)
 	require.InDelta(t, 15, health[2000].Earnings, 1e-9)
 	require.InDelta(t, 73, health[2000].Cost, 1e-9)
 	require.Zero(t, health[1000].Earnings)
+
+	// 账号健康矩阵：一次扫描的窗口应付与结算同口径；排除内部用户时 展示 + 排除 = 结算，且与明细查询的排除口径一致。
+	healthRepo := NewAccountHealthRepository(client, db)
+	bounds := []service.AccountHealthWindowBound{{Key: "feb", Start: feb.Start}, {Key: "late", Start: feb.End.Add(-time.Hour)}}
+	matrix, err := healthRepo.AggregateAccountHealthWindows(ctx, []int64{1000, 2000}, bounds, feb.End, nil)
+	require.NoError(t, err)
+	require.InDelta(t, b.Earnings, matrix[2000].Kept["feb"].Earnings, 1e-9, "matrix earnings reconcile with settlement")
+	require.InDelta(t, 73, matrix[2000].Kept["feb"].OfficialCost, 1e-9)
+	require.Equal(t, b.Requests, matrix[2000].Kept["feb"].Requests)
+	require.Zero(t, matrix[2000].Excluded["feb"].Requests, "no internal users, nothing split off")
+	require.Zero(t, matrix[2000].Kept["late"].Requests)
+	matrix, err = healthRepo.AggregateAccountHealthWindows(ctx, []int64{2000}, bounds, feb.End, []int64{103})
+	require.NoError(t, err)
+	kept, excluded := matrix[2000].Kept["feb"], matrix[2000].Excluded["feb"]
+	require.Positive(t, excluded.Requests)
+	require.Positive(t, excluded.Earnings, "user 103 paid for part of its usage")
+	require.InDelta(t, b.Earnings, kept.Earnings+excluded.Earnings, 1e-9)
+	require.Equal(t, b.Requests, kept.Requests+excluded.Requests)
+	filtered, err := healthRepo.AggregateAccountHealthUsage(ctx, []int64{2000}, feb.Start, feb.End, []int64{103})
+	require.NoError(t, err)
+	require.InDelta(t, kept.Earnings, filtered[2000].Earnings, 1e-9)
+	require.Equal(t, kept.Requests, filtered[2000].RequestsOK)
 
 	// 迟到的请求（时间早于水位）：显示为待结算，下一轮该用户重建。
 	_, err = db.Exec(`INSERT INTO usage_logs(user_id, account_id, total_cost, actual_cost, created_at) VALUES (104, 2000, 1, 1, '2026-02-10 17:00:00+00')`)
@@ -531,7 +553,7 @@ INSERT INTO usage_logs(user_id, account_id, group_id, billing_type, total_cost, 
 	require.InDelta(t, wantEarnings, stats.Earnings, 1e-9)
 	require.InDelta(t, 4, stats.GiftAccountCost, 1e-9)
 
-	health, err := NewAccountHealthRepository(client, db).AggregateAccountHealthUsage(ctx, []int64{1000}, feb.Start, feb.End)
+	health, err := NewAccountHealthRepository(client, db).AggregateAccountHealthUsage(ctx, []int64{1000}, feb.Start, feb.End, nil)
 	require.NoError(t, err)
 	require.InDelta(t, wantEarnings, health[1000].Earnings, 1e-9)
 	require.InDelta(t, 45, health[1000].AccountCost, 1e-9)
