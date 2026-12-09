@@ -787,6 +787,10 @@ urlFallbackLoop:
 	// 成功响应时清零 INTERNAL 500 连续失败计数器（覆盖所有成功路径，含 smart retry）
 	if resp != nil && resp.StatusCode < 400 {
 		s.resetInternal500Counter(p.ctx, p.prefix, p.account.ID)
+		// 积分请求的成功不说明免费配额已恢复，不结束裸 429 连续计数。
+		if !overagesInjected {
+			s.resetBare429Streak(p.ctx, p.account, p.requestedModel)
+		}
 	}
 
 	return &antigravityRetryLoopResult{resp: resp}, nil
@@ -1329,26 +1333,22 @@ func (s *AntigravityGatewayService) handleUpstreamError(
 			logger.LegacyPrintf("service.antigravity_gateway", "[Antigravity-Debug] 429 response body: %s", truncateString(string(body), maxBytes))
 		}
 
+		modelKey := antigravity429ModelKey(ctx, account, requestedModel)
 		resetAt := retryAt
 		if resetAt.IsZero() {
 			if bodyReset := ParseGeminiRateLimitResetTime(body); bodyReset != nil {
 				resetAt = time.Unix(*bodyReset, 0)
 			} else {
-				resetAt = time.Now().Add(s.getDefaultRateLimitDuration())
+				cooldown := s.getDefaultRateLimitDuration()
+				// 裸 429（无原因、无重置时间）在同一账号+模型上反复出现时逐级延长冷却。
+				if account.Platform == PlatformAntigravity && account.Type != AccountTypeUpstream &&
+					isBareAntigravity429(statusCode, headers, body) {
+					cooldown = s.bare429Cooldown(account, modelKey, cooldown)
+				}
+				resetAt = time.Now().Add(cooldown)
 			}
 		}
 
-		// 尝试解析模型 key 并设置模型级限流
-		//
-		// 注意：requestedModel 可能是"映射前"的请求模型名（例如 claude-opus-4-6），
-		// 调度与限流判定使用的是 Antigravity 最终模型名（包含映射与 thinking 后缀）。
-		// 因此这里必须写入最终模型 key，确保后续调度能正确避开已限流模型。
-		modelKey := resolveFinalAntigravityModelKey(ctx, account, requestedModel)
-		if strings.TrimSpace(modelKey) == "" {
-			// 极少数情况下无法映射（理论上不应发生：能转发成功说明映射已通过），
-			// 保持旧行为作为兜底，避免完全丢失模型级限流记录。
-			modelKey = resolveAntigravityModelKey(requestedModel)
-		}
 		if modelKey != "" {
 			if !s.setAntigravityModelRateLimits(ctx, s.accountRepo, account, modelKey, prefix, statusCode, resetAt, false) {
 				logger.LegacyPrintf("service.antigravity_gateway", "%s status=429 model_rate_limit_set_failed model=%s", prefix, modelKey)
@@ -1376,6 +1376,21 @@ func (s *AntigravityGatewayService) handleUpstreamError(
 		logger.LegacyPrintf("service.antigravity_gateway", "%s status=%d marked_error", prefix, statusCode)
 	}
 	return nil
+}
+
+// antigravity429ModelKey 解析 429 模型级限流使用的模型 key。
+//
+// 注意：requestedModel 可能是"映射前"的请求模型名（例如 claude-opus-4-6），
+// 调度与限流判定使用的是 Antigravity 最终模型名（包含映射与 thinking 后缀）。
+// 因此这里必须写入最终模型 key，确保后续调度能正确避开已限流模型。
+func antigravity429ModelKey(ctx context.Context, account *Account, requestedModel string) string {
+	modelKey := resolveFinalAntigravityModelKey(ctx, account, requestedModel)
+	if strings.TrimSpace(modelKey) == "" {
+		// 极少数情况下无法映射（理论上不应发生：能转发成功说明映射已通过），
+		// 保持旧行为作为兜底，避免完全丢失模型级限流记录。
+		modelKey = resolveAntigravityModelKey(requestedModel)
+	}
+	return modelKey
 }
 
 // getDefaultRateLimitDuration 获取默认限流时间

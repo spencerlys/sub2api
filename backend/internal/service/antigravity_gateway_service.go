@@ -164,7 +164,8 @@ type AntigravityGatewayService struct {
 	settingService      *SettingService
 	cache               GatewayCache // 用于模型级限流时清除粘性会话绑定
 	schedulerSnapshot   *SchedulerSnapshotService
-	internal500Cache    Internal500CounterCache // INTERNAL 500 渐进惩罚计数器
+	internal500Cache    Internal500CounterCache    // INTERNAL 500 渐进惩罚计数器
+	bare429Streaks      *antigravityBare429Streaks // 裸 429 连续冷却计数（nil 时不升级冷却）
 }
 
 func (s *AntigravityGatewayService) upstreamErrorBodyReadLimit() int64 {
@@ -202,6 +203,7 @@ func NewAntigravityGatewayService(
 		cache:             cache,
 		schedulerSnapshot: schedulerSnapshot,
 		internal500Cache:  internal500Cache,
+		bare429Streaks:    newAntigravityBare429Streaks(),
 	}
 }
 
