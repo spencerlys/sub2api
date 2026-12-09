@@ -1645,7 +1645,13 @@ export default {
           validating: '验证中...',
           validateAndCreate: '验证并创建账号',
           pleaseEnterRefreshToken: '请输入 Refresh Token',
-          failedToValidateRT: '验证 Refresh Token 失败'
+          failedToValidateRT: '验证 Refresh Token 失败',
+          errors: {
+            ANTIGRAVITY_REFRESH_TOKEN_REJECTED:
+              'Google 拒绝了这个 Refresh Token（{error}）：它不是由 Antigravity 应用签发的、复制不完整，或已失效。请在 Antigravity 重新登录后复制新的 Token。',
+            ANTIGRAVITY_OAUTH_UNREACHABLE:
+              '无法通过所选代理连接 Google，Token 未能验证。请检查代理后重试。'
+          }
         }
       },
       // Gemini specific (platform-wide)

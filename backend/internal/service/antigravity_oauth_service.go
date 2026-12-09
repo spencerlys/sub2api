@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
 type AntigravityOAuthService struct {
@@ -226,7 +227,7 @@ func (s *AntigravityOAuthService) ValidateRefreshToken(ctx context.Context, refr
 	// 刷新 token
 	tokenInfo, err := s.RefreshToken(ctx, refreshToken, proxyURL)
 	if err != nil {
-		return nil, err
+		return nil, antigravityRefreshTokenValidationError(err)
 	}
 
 	// 获取用户信息（email）
@@ -260,20 +261,57 @@ func (s *AntigravityOAuthService) ValidateRefreshToken(ctx context.Context, refr
 	return tokenInfo, nil
 }
 
+var antigravityNonRetryableOAuthErrors = []string{
+	"invalid_grant",
+	"invalid_client",
+	"unauthorized_client",
+	"access_denied",
+}
+
 func isNonRetryableAntigravityOAuthError(err error) bool {
-	msg := err.Error()
-	nonRetryable := []string{
-		"invalid_grant",
-		"invalid_client",
-		"unauthorized_client",
-		"access_denied",
+	return antigravityOAuthRejectionCode(err) != ""
+}
+
+// antigravityOAuthRejectionCode returns the OAuth error code with which Google
+// permanently rejected a token request, or "" when err is not such a rejection.
+func antigravityOAuthRejectionCode(err error) string {
+	if err == nil {
+		return ""
 	}
-	for _, needle := range nonRetryable {
-		if strings.Contains(msg, needle) {
-			return true
+	msg := err.Error()
+	for _, code := range antigravityNonRetryableOAuthErrors {
+		if strings.Contains(msg, code) {
+			return code
 		}
 	}
-	return false
+	return ""
+}
+
+// Reasons the "add account by refresh token" form receives when the token cannot
+// be checked. Without them the failure reached the form as an opaque 500 and the
+// admin saw only "failed to validate" with no hint whether the token or the
+// proxy was at fault.
+const (
+	antigravityRefreshTokenRejectedReason = "ANTIGRAVITY_REFRESH_TOKEN_REJECTED"
+	antigravityOAuthUnreachableReason     = "ANTIGRAVITY_OAUTH_UNREACHABLE"
+)
+
+// antigravityRefreshTokenValidationError names the cause of a failed refresh-token
+// check for the admin form: Google refused the token itself (400, with Google's
+// error code in metadata), or Google could not be reached through the chosen
+// proxy (503). Any other failure is returned unchanged. The original error stays
+// attached as the cause, so its text is still there for the log.
+func antigravityRefreshTokenValidationError(err error) error {
+	if code := antigravityOAuthRejectionCode(err); code != "" {
+		return infraerrors.BadRequest(antigravityRefreshTokenRejectedReason, "Google rejected this refresh token ("+code+")").
+			WithMetadata(map[string]string{"error": code}).
+			WithCause(err)
+	}
+	if antigravity.IsConnectionError(err) {
+		return infraerrors.ServiceUnavailable(antigravityOAuthUnreachableReason, "could not reach Google to check this refresh token").
+			WithCause(err)
+	}
+	return err
 }
 
 // RefreshAccountToken 刷新账户的 token

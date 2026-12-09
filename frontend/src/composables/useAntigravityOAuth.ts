@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
 import type { AntigravityTokenInfo } from '@/api/admin/antigravity'
+import { extractApiErrorCode, extractApiErrorMetadata } from '@/utils/apiError'
 
 export function useAntigravityOAuth() {
   const appStore = useAppStore()
@@ -102,8 +103,13 @@ export function useAntigravityOAuth() {
       )
       return tokenInfo as AntigravityTokenInfo
     } catch (err: any) {
+      // The backend names the cause (token refused by Google, or Google unreachable
+      // through the proxy); show that instead of a bare "failed to validate".
+      const reason = extractApiErrorCode(err)
+      const key = `admin.accounts.oauth.antigravity.errors.${reason}`
+      const named = reason ? t(key, extractApiErrorMetadata(err) ?? {}) : key
       error.value =
-        err.response?.data?.detail || t('admin.accounts.oauth.antigravity.failedToValidateRT')
+        named !== key ? named : t('admin.accounts.oauth.antigravity.failedToValidateRT')
       // Don't show global error toast for batch validation to avoid spamming
       // appStore.showError(error.value)
       return null

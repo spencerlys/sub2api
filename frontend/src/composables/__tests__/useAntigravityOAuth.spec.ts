@@ -8,7 +8,11 @@ vi.mock('@/stores/app', () => ({
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
-    t: (key: string) => key
+    // Like vue-i18n, a missing key comes back unchanged. One error key "exists".
+    t: (key: string, params?: Record<string, unknown>) =>
+      key === 'admin.accounts.oauth.antigravity.errors.ANTIGRAVITY_REFRESH_TOKEN_REJECTED'
+        ? `rejected by Google: ${params?.error}`
+        : key
   })
 }))
 
@@ -22,7 +26,35 @@ vi.mock('@/api/admin', () => ({
   }
 }))
 
+import { adminAPI } from '@/api/admin'
 import { useAntigravityOAuth } from '@/composables/useAntigravityOAuth'
+
+describe('useAntigravityOAuth.validateRefreshToken', () => {
+  const refresh = vi.mocked(adminAPI.antigravity.refreshAntigravityToken)
+
+  it("shows Google's reason when the backend says the token was rejected", async () => {
+    // The API client rejects with a plain object carrying the backend's reason and metadata.
+    refresh.mockRejectedValueOnce({
+      status: 400,
+      code: 400,
+      message: 'Google rejected this refresh token (invalid_grant)',
+      reason: 'ANTIGRAVITY_REFRESH_TOKEN_REJECTED',
+      metadata: { error: 'invalid_grant' }
+    })
+    const oauth = useAntigravityOAuth()
+
+    expect(await oauth.validateRefreshToken('some-token', 90)).toBeNull()
+    expect(oauth.error.value).toBe('rejected by Google: invalid_grant')
+  })
+
+  it('keeps the general message for a failure the backend did not name', async () => {
+    refresh.mockRejectedValueOnce({ status: 500, code: 500, message: 'internal error' })
+    const oauth = useAntigravityOAuth()
+
+    expect(await oauth.validateRefreshToken('some-token')).toBeNull()
+    expect(oauth.error.value).toBe('admin.accounts.oauth.antigravity.failedToValidateRT')
+  })
+})
 
 describe('useAntigravityOAuth.buildCredentials', () => {
   it('falls back to the submitted refresh token when the response omits it', () => {

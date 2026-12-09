@@ -1543,7 +1543,13 @@ export default {
                     validating: 'Validating...',
                     validateAndCreate: 'Validate & Create',
                     pleaseEnterRefreshToken: 'Please enter Refresh Token',
-                    failedToValidateRT: 'Failed to validate Refresh Token'
+                    failedToValidateRT: 'Failed to validate Refresh Token',
+                    errors: {
+                      ANTIGRAVITY_REFRESH_TOKEN_REJECTED:
+                        'Google rejected this refresh token ({error}). It was not issued by the Antigravity app, was copied incompletely, or is no longer valid. Sign in to Antigravity again and copy the new token.',
+                      ANTIGRAVITY_OAUTH_UNREACHABLE:
+                        'Could not reach Google through the selected proxy, so the token was not checked. Check the proxy and try again.'
+                    }
                   }
                 },      // Gemini specific (platform-wide)
       gemini: {
