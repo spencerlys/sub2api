@@ -98,6 +98,9 @@ func (c *Client) retrieveUserQuotaSummary(ctx context.Context, baseURL, accessTo
 	if len(respBody) > quotaSummaryBodyLimit {
 		return nil, resp.StatusCode, fmt.Errorf("retrieveUserQuotaSummary response exceeds %d bytes", quotaSummaryBodyLimit)
 	}
+	if resp.StatusCode == http.StatusForbidden {
+		return nil, resp.StatusCode, &QuotaSummaryForbiddenError{Body: string(respBody)}
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, resp.StatusCode, fmt.Errorf("retrieveUserQuotaSummary failed (HTTP %d): %s", resp.StatusCode, truncateQuotaSummaryBody(respBody))
 	}
@@ -106,6 +109,17 @@ func (c *Client) retrieveUserQuotaSummary(ctx context.Context, baseURL, accessTo
 		return nil, resp.StatusCode, fmt.Errorf("parse retrieveUserQuotaSummary response: %w", err)
 	}
 	return &summary, resp.StatusCode, nil
+}
+
+// QuotaSummaryForbiddenError is a 403 answer to retrieveUserQuotaSummary. It keeps the
+// whole body (at most quotaSummaryBodyLimit): when Google wants the account verified,
+// the link is in error.details, well past what the log line shows.
+type QuotaSummaryForbiddenError struct {
+	Body string
+}
+
+func (e *QuotaSummaryForbiddenError) Error() string {
+	return fmt.Sprintf("retrieveUserQuotaSummary failed (HTTP %d): %s", http.StatusForbidden, truncateQuotaSummaryBody([]byte(e.Body)))
 }
 
 func truncateQuotaSummaryBody(body []byte) string {

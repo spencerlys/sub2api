@@ -98,6 +98,7 @@ func (f *AntigravityQuotaFetcher) FetchQuota(ctx context.Context, account *Accou
 	// per-model figures above are shown as before.
 	if summary, err := client.RetrieveUserQuotaSummaryFromURL(ctx, baseURL, accessToken, projectID); err != nil {
 		slog.Warn("failed to fetch antigravity quota summary", "account_id", account.ID, "error", err)
+		applyQuotaSummaryForbidden(usageInfo, err)
 	} else {
 		usageInfo.AntigravityQuotaGroups = buildAntigravityQuotaGroups(summary)
 	}
@@ -106,6 +107,29 @@ func (f *AntigravityQuotaFetcher) FetchQuota(ctx context.Context, account *Accou
 		UsageInfo: usageInfo,
 		Raw:       modelsRaw,
 	}, nil
+}
+
+// applyQuotaSummaryForbidden records an account Google refuses even though the model
+// list call succeeded: "Verify your account to continue" (VALIDATION_REQUIRED) or a
+// terms-of-service ban can arrive on the summary call alone, and model calls then get
+// the same answer. It is reported exactly like a refused model list, so the accounts
+// page shows the state and Google's link without another request.
+// Any other 403 says nothing about the account (the summary is optional) and is ignored.
+func applyQuotaSummaryForbidden(info *UsageInfo, err error) {
+	var forbidden *antigravity.QuotaSummaryForbiddenError
+	if info == nil || !errors.As(err, &forbidden) {
+		return
+	}
+	fbType := classifyForbiddenType(forbidden.Body)
+	if fbType != forbiddenTypeValidation && fbType != forbiddenTypeViolation {
+		return
+	}
+	info.IsForbidden = true
+	info.ForbiddenReason = forbidden.Body
+	info.ForbiddenType = fbType
+	info.ValidationURL = extractValidationURL(forbidden.Body)
+	info.NeedsVerify = fbType == forbiddenTypeValidation
+	info.IsBanned = fbType == forbiddenTypeViolation
 }
 
 // fetchSubscriptionTier 获取账号订阅等级，失败返回空字符串。

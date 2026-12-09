@@ -786,6 +786,43 @@ describe('AccountUsageCell', () => {
     expect(wrapper.text()).not.toContain('gemini3Flash')
   })
 
+  it('Antigravity account Google wants verified shows the notice and link, even with quota figures', async () => {
+    // The model list call succeeded (per-model figures present); the refusal came from
+    // the summary call. Model calls fail the same way, so the notice replaces the bars.
+    getUsage.mockResolvedValue({
+      is_forbidden: true,
+      needs_verify: true,
+      forbidden_type: 'validation',
+      validation_url: 'https://accounts.google.com/signin/continue?sarp=1',
+      antigravity_quota: {
+        'gemini-4-neon': { utilization: 50, reset_time: '2026-12-10T09:00:00Z' }
+      }
+    })
+
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ id: 1093, platform: 'antigravity', type: 'oauth', extra: {} })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization', 'resetsAt', 'color'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}</div>'
+          },
+          AccountQuotaInfo: true
+        }
+      }
+    })
+
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('admin.accounts.forbiddenValidation')
+    const link = wrapper.find('a[href="https://accounts.google.com/signin/continue?sarp=1"]')
+    expect(link.exists()).toBe(true)
+    expect(link.text()).toBe('admin.accounts.openVerification')
+    expect(wrapper.findAll('.usage-bar')).toHaveLength(0)
+  })
+
   it('Antigravity query button refreshes past the server cache', async () => {
     const first = {
       antigravity_quota_groups: [

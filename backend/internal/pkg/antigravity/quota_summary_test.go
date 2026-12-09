@@ -5,8 +5,10 @@ package antigravity
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -75,5 +77,29 @@ func TestClient_RetrieveUserQuotaSummaryFromURL_Errors(t *testing.T) {
 			t.Errorf("status %d body %q must be an error", tc.status, tc.body)
 		}
 		server.Close()
+	}
+}
+
+// Google's verification link sits deep in the 403 body; the error must carry all of it
+// while its message stays short enough for a log line.
+func TestClient_RetrieveUserQuotaSummaryFromURL_ForbiddenKeepsWholeBody(t *testing.T) {
+	body := `{"error":{"code":403,"message":"Verify your account to continue.","status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"VALIDATION_REQUIRED","domain":"cloudcode-pa.googleapis.com","metadata":{"padding":"` +
+		strings.Repeat("x", 600) + `","validation_url":"https://accounts.google.com/signin/continue?sarp=1"}}]}}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer server.Close()
+
+	_, err := mustNewClient(t, "").RetrieveUserQuotaSummaryFromURL(context.Background(), server.URL, "tok", "proj")
+	var forbidden *QuotaSummaryForbiddenError
+	if !errors.As(err, &forbidden) {
+		t.Fatalf("want *QuotaSummaryForbiddenError, got %T: %v", err, err)
+	}
+	if forbidden.Body != body {
+		t.Errorf("body was not kept whole: %d of %d bytes", len(forbidden.Body), len(body))
+	}
+	if msg := err.Error(); !strings.Contains(msg, "HTTP 403") || len(msg) > 400 {
+		t.Errorf("message should name the status and stay short, got %d chars: %.80s", len(msg), msg)
 	}
 }
