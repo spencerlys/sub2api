@@ -50,6 +50,12 @@ func antigravityModelAllowlist() []string {
 	return nil
 }
 
+// AntigravityModelAllowlistActive reports whether this deployment restricts the
+// models of its Antigravity accounts.
+func AntigravityModelAllowlistActive() bool {
+	return len(antigravityModelAllowlist()) > 0
+}
+
 func antigravityModelNameAllowed(name string, prefixes []string) bool {
 	name = strings.TrimSpace(name)
 	for _, prefix := range prefixes {

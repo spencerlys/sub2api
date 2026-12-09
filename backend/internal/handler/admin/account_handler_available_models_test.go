@@ -604,3 +604,42 @@ func TestAccountHandlerGetAvailableModels_TypeSafeOnlyReturnsJev(t *testing.T) {
 		require.Equal(t, "jev-latest", resp.Data[0].ID)
 	}
 }
+
+// With a deployment-wide Antigravity allowlist the connection test offers only
+// the models the gateway would route, whether the account stores a list or not.
+// Not parallel: the allowlist is process-wide.
+func TestAccountHandlerGetAvailableModels_AntigravityAllowlist(t *testing.T) {
+	service.SetAntigravityAllowedModelPrefixes([]string{"gemini-4-"})
+	t.Cleanup(func() { service.SetAntigravityAllowedModelPrefixes(nil) })
+
+	cases := []struct {
+		name        string
+		credentials map[string]any
+	}{
+		{name: "no stored list", credentials: map[string]any{}},
+		{name: "stored list with other models", credentials: map[string]any{"model_mapping": map[string]any{
+			"gemini-4-neon": "gemini-4-neon", "gemini-4-carbon-high": "gemini-4-carbon-high",
+			"gemini-3-flash": "gemini-3-flash", "claude-sonnet-4-6": "claude-sonnet-4-6",
+		}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &availableModelsAdminService{
+				stubAdminService: newStubAdminService(),
+				account:          service.Account{ID: 51, Platform: service.PlatformAntigravity, Type: service.AccountTypeOAuth, Credentials: tc.credentials},
+			}
+			rec := httptest.NewRecorder()
+			setupAvailableModelsRouter(svc).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/51/models", nil))
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			var body struct {
+				Data []antigravity.ClaudeModel `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			require.NotEmpty(t, body.Data)
+			for _, model := range body.Data {
+				require.True(t, strings.HasPrefix(model.ID, "gemini-4-"), model.ID)
+			}
+		})
+	}
+}
