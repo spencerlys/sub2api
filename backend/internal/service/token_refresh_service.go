@@ -81,6 +81,9 @@ type TokenRefreshService struct {
 	providerGates map[string]*tokenRefreshRateGate
 	providerPools map[string]*tokenRefreshConcurrencyGate
 
+	// Per-account backoff after network/proxy refresh failures (token_refresh_backoff.go).
+	refreshBackoff tokenRefreshBackoff
+
 	// Test-only duration seam; production uses TokenRefreshConfig seconds.
 	attemptTimeoutOverride time.Duration
 }
@@ -616,6 +619,10 @@ func (s *TokenRefreshService) processCandidatePage(
 			continue
 		}
 		stats.oauth++
+		if s.refreshBackoffSkip(ctx, account) {
+			stats.skipped++
+			continue
+		}
 		if !state.registration.refresher.NeedsRefresh(account, refreshWindow) {
 			continue
 		}
@@ -838,6 +845,14 @@ func (s *TokenRefreshService) refreshWithRetryWithRateGate(
 ) error {
 	var lastErr error
 	maxRetries := s.maxRetries()
+	accountID := account.ID
+	// Fingerprint the candidate as listed; account is replaced by fresh reads below.
+	backoffFingerprint := tokenRefreshBackoffFingerprint(account)
+	if s.refreshBackoff.networkFailures(accountID, backoffFingerprint, time.Now()) > 0 {
+		// Already backing off a network/proxy failure: one attempt, no inner retries.
+		maxRetries = 1
+	}
+	onlyNetworkErrors := true
 
 	for attempt := 1; attempt <= maxRetries; attempt++ {
 		if err := ctx.Err(); err != nil {
@@ -945,6 +960,7 @@ func (s *TokenRefreshService) refreshWithRetryWithRateGate(
 		}
 
 		if err == nil {
+			s.refreshBackoff.reset(accountID)
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				if credentialsPersisted {
 					s.postRefreshStateSyncWithCleanup(ctx, account)
@@ -995,6 +1011,7 @@ func (s *TokenRefreshService) refreshWithRetryWithRateGate(
 
 		// 不可重试错误（invalid_grant/invalid_client 等）直接标记 error 状态并返回
 		if isNonRetryableRefreshError(err) {
+			s.refreshBackoff.reset(accountID)
 			errorMsg := "Token refresh failed (non-retryable): " + logredact.RedactText(err.Error())
 			isGrokOAuth := account.IsGrokOAuth()
 			if !isGrokOAuth {
@@ -1060,6 +1077,9 @@ func (s *TokenRefreshService) refreshWithRetryWithRateGate(
 		}
 
 		lastErr = err
+		if !isTokenRefreshNetworkError(err) {
+			onlyNetworkErrors = false
+		}
 		slog.Warn("token_refresh.retry_attempt_failed",
 			"account_id", account.ID,
 			"attempt", attempt,
@@ -1133,6 +1153,24 @@ func (s *TokenRefreshService) refreshWithRetryWithRateGate(
 			)
 		}
 		return lastErr
+	}
+
+	now := time.Now()
+	if onlyNetworkErrors && lastErr != nil {
+		// No HTTP response from the token endpoint: back off this account and
+		// show why. A different reason prefix keeps it listed as a candidate,
+		// so a credential or proxy change is noticed before the hold ends.
+		failures, next := s.refreshBackoff.recordNetworkFailure(accountID, backoffFingerprint, now)
+		until = next
+		reason = fmt.Sprintf("%s (%d in a row), next attempt after %s: %s",
+			tokenRefreshNetworkBackoffReasonPrefix, failures, next.UTC().Format(time.RFC3339), logredact.RedactText(lastErr.Error()))
+		slog.Warn("token_refresh.network_backoff",
+			"account_id", account.ID,
+			"consecutive_failures", failures,
+			"next_attempt_at", next.UTC().Format(time.RFC3339),
+		)
+	} else {
+		s.refreshBackoff.recordRetryCooldown(accountID, backoffFingerprint, now, until)
 	}
 
 	s.notifyAccountSchedulingBlocked(account, until, "token_refresh_retry_exhausted")
