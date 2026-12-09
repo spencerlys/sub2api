@@ -596,6 +596,19 @@ export function loadSavedProviderPresetMap(): ProviderPresetMap {
   return loadProviderPresetMap(storage)
 }
 
+const ESTIMATED_PLAN_RANK: Record<string, number | undefined> = { pro: 1, max_5x: 2, max_20x: 3 }
+const TIER_PLAN_RANK: Partial<Record<AccountTierPresetId, number>> = { warmup: 0, pro: 1, max5: 2, max20: 3 }
+
+/** True when the estimated Claude plan (pro / max_5x / max_20x) is larger than the plan tier the account is on. */
+export function estimatedPlanExceedsTier(
+  plan: string | null | undefined,
+  tierId: AccountTierPresetId | 'custom' | undefined
+): boolean {
+  const planRank = plan ? ESTIMATED_PLAN_RANK[plan] : undefined
+  const tierRank = tierId && tierId !== 'custom' ? TIER_PLAN_RANK[tierId] : undefined
+  return planRank !== undefined && tierRank !== undefined && planRank > tierRank
+}
+
 export type TierDiffField =
   | 'priority'
   | 'concurrency'

@@ -435,6 +435,13 @@
                   >
                     {{ t(`admin.accountTiers.presets.${detectedTiers.get(row.id) ?? 'custom'}.name`) }}
                   </span>
+                  <p
+                    v-if="estimateAboveTierHint(row)"
+                    class="mt-1 text-[11px] text-amber-700 dark:text-amber-300"
+                    :data-testid="`estimate-above-tier-${row.id}`"
+                  >
+                    {{ estimateAboveTierHint(row) }}
+                  </p>
                 </td>
 
                 <!-- Priority / Concurrency / Load Factor -->
@@ -591,6 +598,7 @@ import {
   createDefaultProviderValues,
   detectAccountTierId,
   diffAccountAgainstPreset,
+  estimatedPlanExceedsTier,
   findPresetDefinition,
   isAnthropicSubscriptionAccount,
   isPresetCompatible,
@@ -608,6 +616,7 @@ import {
   type TierFieldChange,
   type TierProvider
 } from '@/constants/accountTierPresets'
+import { claudePlanLabel } from '@/utils/accountPlan'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -818,6 +827,17 @@ const detectedTiers = computed(() => {
   for (const acc of providerAccounts.value) out.set(acc.id, detectAccountTierId(acc, presetMap))
   return out
 })
+
+// Points at accounts whose plan estimate is larger than the tier they are on. Limits
+// are never changed from the estimate; the admin decides.
+function estimateAboveTierHint(row: AccountListItem): string {
+  const tierId = detectedTiers.value.get(row.id)
+  const plan = row.plan_estimate?.plan
+  if (!isAnthropicSubscriptionAccount(row) || !tierId || tierId === 'custom' || !estimatedPlanExceedsTier(plan, tierId)) {
+    return ''
+  }
+  return t('admin.accountTiers.estimateAboveTier', { plan: claudePlanLabel(plan), tier: shortPresetLabel(tierId) })
+}
 
 type PresetWarning = 'bufferNotBelowRpm' | 'reserveAboveLimit' | 'loadBelowConcurrency'
 

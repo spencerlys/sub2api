@@ -144,6 +144,7 @@ export default {
       grok: 'SuperGrok / Ultra SSO 与 xAI API Key。',
       other: 'Kimi、智谱、DeepSeek、OpenCode 等 API Key 服务商。'
     },
+    estimateAboveTier: '估算为 {plan}，仍在用 {tier} 档位限额',
     columns: {
       account: '账号',
       currentTier: '当前识别档位',

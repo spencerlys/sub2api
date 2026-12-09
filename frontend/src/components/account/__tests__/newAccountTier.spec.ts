@@ -4,6 +4,7 @@ import {
   NEW_SUBSCRIPTION_ACCOUNT_TIER,
   NEW_SUBSCRIPTION_ACCOUNT_TIER_CHOICES,
   buildBulkUpdatePayloadForKind,
+  estimatedPlanExceedsTier,
   findPresetDefinition,
   loadProviderPresetMap,
   newAccountTier
@@ -143,5 +144,22 @@ describe('create dialog limits', () => {
       base_rpm: findPresetDefinition('anthropic', 'pro')!.defaults.base_rpm,
       tls_fingerprint_profile_id: 4
     })
+  })
+})
+
+describe('estimatedPlanExceedsTier', () => {
+  it('flags an estimate above the plan tier the account is on', () => {
+    expect(estimatedPlanExceedsTier('max_5x', 'pro')).toBe(true)
+    expect(estimatedPlanExceedsTier('max_20x', 'max5')).toBe(true)
+    expect(estimatedPlanExceedsTier('pro', 'warmup')).toBe(true)
+  })
+
+  it('stays quiet when the tier is large enough or cannot be compared', () => {
+    expect(estimatedPlanExceedsTier('pro', 'pro')).toBe(false)
+    expect(estimatedPlanExceedsTier('max_5x', 'max20')).toBe(false)
+    expect(estimatedPlanExceedsTier('max_20x', 'custom')).toBe(false)
+    expect(estimatedPlanExceedsTier('max_20x', 'tier2_api')).toBe(false)
+    expect(estimatedPlanExceedsTier(undefined, 'pro')).toBe(false)
+    expect(estimatedPlanExceedsTier('team', 'pro')).toBe(false)
   })
 })

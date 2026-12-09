@@ -144,6 +144,7 @@ export default {
       grok: 'SuperGrok / Ultra SSO and xAI API keys.',
       other: 'Kimi, Zhipu, DeepSeek, OpenCode and other API-key providers.'
     },
+    estimateAboveTier: 'Estimated {plan} — still on {tier} limits',
     columns: {
       account: 'Account',
       currentTier: 'Detected Tier',

@@ -276,6 +276,29 @@ describe('AccountTierPresetsView (Admin-only)', () => {
     expect(showSuccessMock).toHaveBeenCalledWith('admin.accountTiers.appliedWithSkipped')
   })
 
+  it('hints when the plan estimate is larger than the tier an account is on', async () => {
+    listMock.mockResolvedValueOnce({
+      items: sampleAccounts.map((acc) => {
+        if (acc.id === 53) return { ...acc, plan_estimate: { plan: 'max_5x' } }
+        if (acc.id === 62) return { ...acc, plan_estimate: { plan: 'max_5x' } }
+        if (acc.id === 61) return { ...acc, plan_estimate: { plan: 'pro' } }
+        return acc
+      }),
+      total: sampleAccounts.length
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    // #53 is on Pro, estimated Max 5x.
+    expect(wrapper.get('[data-testid="detected-tier-53"]').text()).toBe('admin.accountTiers.presets.pro.name')
+    expect(wrapper.get('[data-testid="estimate-above-tier-53"]').text()).toBe('admin.accountTiers.estimateAboveTier')
+    // #62 has custom values: no tier to compare against. #61 is on Warmup, estimated Pro.
+    expect(wrapper.find('[data-testid="estimate-above-tier-62"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="estimate-above-tier-61"]').exists()).toBe(true)
+    // Nothing is applied from the estimate.
+    expect(bulkUpdateMock).not.toHaveBeenCalled()
+  })
+
   it('does nothing when the preview is cancelled', async () => {
     const wrapper = mountView()
     await flushPromises()
