@@ -564,6 +564,13 @@ func antigravityTestUpstreamAnswer(statusCode int, body []byte) string {
 	if msg != "" {
 		answer += "：" + msg
 	}
+	// Google 要求验证账号或给出申诉入口时，把链接一并交给管理员：
+	// 这是这一次请求里唯一能拿到该链接的地方，不应让管理员为了链接再测一次。
+	if statusCode == http.StatusForbidden {
+		if link := extractValidationURL(string(body)); link != "" {
+			answer += "；验证/申诉链接：" + link
+		}
+	}
 	return answer + "（本次测试只发送了一次请求，未重试）"
 }
 
