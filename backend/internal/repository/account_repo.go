@@ -71,6 +71,8 @@ var schedulerNeutralExtraKeys = map[string]struct{}{
 	"codex_referral_snapshot":    {},
 	"grok_billing_snapshot":      {},
 	"session_window_utilization": {},
+	// Display-only plan estimate; the scheduler projection never carries it.
+	service.ClaudePlanEstimateExtraKey: {},
 }
 
 const postgresParameterBatchSize = 50000

@@ -123,6 +123,8 @@ var duplicateAccountDiscardedExtraKeys = map[string]struct{}{
 	"passive_usage_7d_oi_utilization":        {},
 	"passive_usage_7d_oi_reset":              {},
 	"passive_usage_sampled_at":               {},
+	PassiveUsage5hSampledAtExtraKey:          {},
+	ClaudePlanEstimateExtraKey:               {},
 	"grok_usage_snapshot":                    {},
 	"grok_billing_snapshot":                  {},
 	"openai_responses_supported":             {},
@@ -576,6 +578,7 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 	delete(accountExtra, OllamaCloudUsageSnapshotExtraKey)
 	delete(accountExtra, OpenCodeGoUsageAutoRefreshExtraKey)
 	delete(accountExtra, OpenCodeGoUsageSnapshotExtraKey)
+	delete(accountExtra, ClaudePlanEstimateExtraKey)
 	accountExtra = prepareCodexFingerprintExtraForCreate(input.Platform, input.Type, accountExtra)
 	account := &Account{
 		Name:        input.Name,
@@ -938,6 +941,8 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 				normalizedExtra[key] = v
 			}
 		}
+		// 套餐估算只由 ClaudePlanEstimateService 写入：丢弃表单值，保留已存值。
+		keepStoredClaudePlanEstimate(normalizedExtra, account.Extra)
 		normalizedExtra = prepareCodexFingerprintExtraForUpdate(account, normalizedExtra)
 		account.Extra = normalizedExtra
 		if account.Platform == PlatformAntigravity && wasOveragesEnabled && !account.IsOveragesEnabled() {
@@ -1228,6 +1233,7 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 	delete(updates, OllamaCloudUsageSnapshotExtraKey)
 	delete(updates, OpenCodeGoUsageAutoRefreshExtraKey)
 	delete(updates, OpenCodeGoUsageSnapshotExtraKey)
+	delete(updates, ClaudePlanEstimateExtraKey)
 	_, hasLongContext := updates[openAILongContextBillingEnabledKey]
 	_, hasCustomBaseURL := updates["custom_base_url"]
 	hasCustomBaseURL = hasCustomBaseURL && adminaccess.OwnerUserID(ctx) > 0
@@ -1283,6 +1289,7 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 	delete(input.Extra, OllamaCloudUsageSnapshotExtraKey)
 	delete(input.Extra, OpenCodeGoUsageAutoRefreshExtraKey)
 	delete(input.Extra, OpenCodeGoUsageSnapshotExtraKey)
+	delete(input.Extra, ClaudePlanEstimateExtraKey)
 
 	if len(input.AccountIDs) == 0 && input.Filters != nil {
 		accountIDs, err := s.resolveBulkUpdateTargetIDs(ctx, input.Filters)

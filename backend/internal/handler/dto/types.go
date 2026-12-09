@@ -227,6 +227,7 @@ type Account struct {
 	Extra                   map[string]any                 `json:"extra"`
 	OllamaCloudUsage        *service.OllamaCloudUsageState `json:"ollama_cloud_usage,omitempty"`
 	OpenCodeGoUsage         *service.OpenCodeGoUsageState  `json:"opencode_go_usage,omitempty"`
+	PlanEstimate            *service.ClaudePlanEstimate    `json:"plan_estimate,omitempty"` // 仅展示用的 Claude 套餐估算（Anthropic OAuth / Setup Token）
 	ProxyID                 *int64                         `json:"proxy_id"`
 	OwnerUserID             *int64                         `json:"owner_user_id,omitempty"` // AI 账号所有者；管理员账户省略
 	ProxyFallbackOriginID   *int64                         `json:"proxy_fallback_origin_id"`
@@ -356,6 +357,7 @@ type AccountListItem struct {
 	Extra             map[string]any                 `json:"extra,omitempty"`
 	OllamaCloudUsage  *service.OllamaCloudUsageState `json:"ollama_cloud_usage,omitempty"`
 	OpenCodeGoUsage   *service.OpenCodeGoUsageState  `json:"opencode_go_usage,omitempty"`
+	PlanEstimate      *service.ClaudePlanEstimate    `json:"plan_estimate,omitempty"`
 
 	ProxyID                 *int64     `json:"proxy_id"`
 	ProxyFallbackOriginID   *int64     `json:"proxy_fallback_origin_id"`

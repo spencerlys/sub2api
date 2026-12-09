@@ -757,10 +757,12 @@ func (s *AccountUsageService) syncActiveToPassive(ctx context.Context, account *
 		return
 	}
 	accountID := account.ID
-	extraUpdates := make(map[string]any, 4)
+	extraUpdates := make(map[string]any, 6)
+	now := time.Now().UTC().Format(time.RFC3339)
 
 	if usage.FiveHour != nil {
 		extraUpdates["session_window_utilization"] = usage.FiveHour.Utilization / 100
+		extraUpdates[PassiveUsage5hSampledAtExtraKey] = now
 	}
 	if usage.SevenDay != nil {
 		extraUpdates["passive_usage_7d_utilization"] = usage.SevenDay.Utilization / 100
@@ -776,7 +778,7 @@ func (s *AccountUsageService) syncActiveToPassive(ctx context.Context, account *
 	}
 
 	if len(extraUpdates) > 0 {
-		extraUpdates["passive_usage_sampled_at"] = time.Now().UTC().Format(time.RFC3339)
+		extraUpdates["passive_usage_sampled_at"] = now
 		if err := s.accountRepo.UpdateExtra(ctx, accountID, extraUpdates); err != nil {
 			slog.Warn("sync_active_to_passive_failed", "account_id", accountID, "error", err)
 		}

@@ -387,6 +387,55 @@ func (r *usageLogRepository) GetAccountWindowStatsBatch(ctx context.Context, acc
 	return result, nil
 }
 
+// accountStandardCostInRangesQuery sums list-price cost per account, each account
+// over its own [start, end] range, in one pass that uses the (account_id, created_at) index.
+const accountStandardCostInRangesQuery = `
+		SELECT r.account_id, COALESCE(SUM(u.total_cost), 0) AS standard_cost
+		FROM unnest($1::bigint[], $2::timestamptz[], $3::timestamptz[]) AS r(account_id, start_at, end_at)
+		LEFT JOIN usage_logs u
+			ON u.account_id = r.account_id AND u.created_at >= r.start_at AND u.created_at <= r.end_at
+		GROUP BY r.account_id
+	`
+
+// SumAccountStandardCostInRanges returns SUM(total_cost) per account for its
+// range; accounts without rows map to 0. Used by the Claude plan estimator.
+func (r *usageLogRepository) SumAccountStandardCostInRanges(ctx context.Context, ranges []service.AccountCostRange) (map[int64]float64, error) {
+	result := make(map[int64]float64, len(ranges))
+	if len(ranges) == 0 {
+		return result, nil
+	}
+	ids := make([]int64, len(ranges))
+	starts := make([]string, len(ranges))
+	ends := make([]string, len(ranges))
+	for i, rg := range ranges {
+		ids[i] = rg.AccountID
+		starts[i] = rg.Start.UTC().Format(time.RFC3339Nano)
+		ends[i] = rg.End.UTC().Format(time.RFC3339Nano)
+	}
+	rows, err := r.sql.QueryContext(ctx, accountStandardCostInRangesQuery, pq.Array(ids), pq.Array(starts), pq.Array(ends))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var accountID int64
+		var cost float64
+		if err := rows.Scan(&accountID, &cost); err != nil {
+			return nil, err
+		}
+		result[accountID] = cost
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, rg := range ranges {
+		if _, ok := result[rg.AccountID]; !ok {
+			result[rg.AccountID] = 0
+		}
+	}
+	return result, nil
+}
+
 // accountUpstreamErrorPredicate 与运维看板的上游错误口径一致（不区分 429/529）。
 // ops_error_logs 每个请求一行，account_id 为最终（或最后失败的）账号，故障转移中间尝试不单独计入。
 const accountUpstreamErrorPredicate = `error_owner = 'provider' AND NOT is_business_limited`

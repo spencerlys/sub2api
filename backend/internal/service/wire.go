@@ -428,6 +428,15 @@ func ProvideAccountExpiryService(accountRepo AccountRepository) *AccountExpirySe
 	return svc
 }
 
+// ProvideClaudePlanEstimateService creates and starts ClaudePlanEstimateService.
+// The service stays idle when the usage log repository cannot sum cost per range.
+func ProvideClaudePlanEstimateService(accountRepo AccountRepository, usageLogRepo UsageLogRepository) *ClaudePlanEstimateService {
+	costs, _ := usageLogRepo.(ClaudePlanWindowCostReader)
+	svc := NewClaudePlanEstimateService(accountRepo, costs, claudePlanEstimateInterval)
+	svc.Start()
+	return svc
+}
+
 // ProvideOpenAICodexVersionSyncService creates and starts OpenAICodexVersionSyncService.
 // 出站 Codex 身份的版本号靠它跟随官方发布，无需为了跟版本而发新版本；面板可关闭。
 func ProvideOpenAICodexVersionSyncService(
@@ -976,6 +985,7 @@ var ProviderSet = wire.NewSet(
 	ProvideTokenRefreshService,
 	wire.Bind(new(GrokOAuthReconciler), new(*TokenRefreshService)),
 	ProvideAccountExpiryService,
+	ProvideClaudePlanEstimateService,
 	ProvideOpenAICodexVersionSyncService,
 	ProvideClaudeCodeVersionSyncService,
 	ProvideProxyExpiryService,

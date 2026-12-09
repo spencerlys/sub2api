@@ -2209,11 +2209,14 @@ func rolloverPassiveUsageClears(extra map[string]any, now time.Time) map[string]
 // samplePassiveUsageFromHeaders 从 Anthropic 响应头收集 5h/7d/7d_oi 的
 // utilization 与 reset 被动采样数据，合并为一次 Extra 写入。无数据时不写。
 func (s *RateLimitService) samplePassiveUsageFromHeaders(ctx context.Context, account *Account, headers http.Header) {
-	extraUpdates := make(map[string]any, 6)
-	// 5h utilization（0-1 小数），供 estimateSetupTokenUsage 使用
+	extraUpdates := make(map[string]any, 8)
+	now := time.Now().UTC().Format(time.RFC3339)
+	// 5h utilization（0-1 小数），供 estimateSetupTokenUsage 使用；单独记录其采样时间，
+	// 套餐估算按该时间截取窗口内已服务的费用（passive_usage_sampled_at 也会被仅含周窗口的采样刷新）。
 	if utilStr := headers.Get("anthropic-ratelimit-unified-5h-utilization"); utilStr != "" {
 		if util, err := strconv.ParseFloat(utilStr, 64); err == nil {
 			extraUpdates["session_window_utilization"] = util
+			extraUpdates[PassiveUsage5hSampledAtExtraKey] = now
 		}
 	}
 	// 7d utilization（0-1 小数）
@@ -2249,7 +2252,7 @@ func (s *RateLimitService) samplePassiveUsageFromHeaders(ctx context.Context, ac
 		}
 	}
 	if len(extraUpdates) > 0 {
-		extraUpdates["passive_usage_sampled_at"] = time.Now().UTC().Format(time.RFC3339)
+		extraUpdates["passive_usage_sampled_at"] = now
 		if err := s.accountRepo.UpdateExtra(ctx, account.ID, extraUpdates); err != nil {
 			slog.Warn("passive_usage_update_failed", "account_id", account.ID, "error", err)
 		}
