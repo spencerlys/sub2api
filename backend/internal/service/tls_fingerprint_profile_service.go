@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/model"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
@@ -30,6 +31,11 @@ type TLSFingerprintProfileCache interface {
 	SubscribeUpdates(ctx context.Context, handler func())
 }
 
+// BuiltinDefaultTLSProfileName names the built-in ClientHello used by accounts
+// that enable TLS fingerprinting without binding a profile (the dialer's
+// default values, i.e. an otherwise empty Profile).
+const BuiltinDefaultTLSProfileName = "Built-in Default (Node.js 24.x)"
+
 // TLSFingerprintProfileService TLS 指纹模板管理服务
 type TLSFingerprintProfileService struct {
 	repo  TLSFingerprintProfileRepository
@@ -38,17 +44,30 @@ type TLSFingerprintProfileService struct {
 	// 本地 ID→Profile 映射缓存，用于 DoWithTLS 热路径快速查找
 	localCache map[int64]*model.TLSFingerprintProfile
 	localMu    sync.RWMutex
+
+	// nextBuiltinAccounts 为 gateway.tls_fingerprint.next_account_ids 灰度名单：
+	// 名单内且未绑定自定义模板的账号使用 tlsfingerprint.ClaudeCodeProfile()。
+	// 零值不选中任何账号。
+	nextBuiltinAccounts config.AccountIDSet
 }
 
 // NewTLSFingerprintProfileService 创建 TLS 指纹模板服务
 func NewTLSFingerprintProfileService(
 	repo TLSFingerprintProfileRepository,
 	cache TLSFingerprintProfileCache,
+	cfg *config.Config,
 ) *TLSFingerprintProfileService {
 	svc := &TLSFingerprintProfileService{
 		repo:       repo,
 		cache:      cache,
 		localCache: make(map[int64]*model.TLSFingerprintProfile),
+	}
+	if cfg != nil {
+		svc.nextBuiltinAccounts = cfg.Gateway.TLSFingerprint.NextAccounts()
+	}
+	if !svc.nextBuiltinAccounts.Empty() {
+		logger.LegacyPrintf("service.tls_fp_profile", "[TLSFPProfileService] Built-in ClientHello %q enabled for accounts without a bound profile: %s (others keep %q)",
+			tlsfingerprint.ClaudeCodeProfileName, svc.nextBuiltinAccounts.String(), BuiltinDefaultTLSProfileName)
 	}
 
 	ctx := context.Background()
@@ -191,12 +210,14 @@ func stableAccountBucket(accountID int64, n int) int {
 // ResolveTLSProfile 根据 Account 的配置解析出运行时 TLS Profile
 //
 // 逻辑：
-//  1. 未启用 TLS 指纹 → 返回 nil（不伪装）
-//  2. 启用 + 绑定了 profile_id → 从缓存查找对应 profile
-//  3. 启用 + 未绑定或找不到 → 返回空 Profile（使用代码内置默认值）
+//  1. 未启用 TLS 指纹（含 Bedrock / Antigravity）→ 返回 nil（不伪装）
+//  2. 启用 + 绑定了 profile_id（或随机模式 -1）→ 从缓存查找对应 profile（自定义模板优先）
+//  3. 启用 + 未绑定或找不到 → 内置 ClientHello：灰度名单内的账号用
+//     tlsfingerprint.ClaudeCodeProfile()，其余账号用空 Profile（dialer 内置默认值）
 //
-// ResolveTLSProfile 解析账号应使用的 TLS 指纹 Profile。
 // 若服务或账号为 nil、或账号未启用 TLS 指纹，返回 nil（调用方走常规 Do 请求）。
+// 两个内置 Profile 的握手字段不同，因此 http_upstream 的 tlsProfileFingerprintKey
+// 不同，不会共用客户端缓存或连接池。
 func (s *TLSFingerprintProfileService) ResolveTLSProfile(account *Account) *tlsfingerprint.Profile {
 	if s == nil || account == nil || !account.IsTLSFingerprintEnabled() {
 		return nil
@@ -208,13 +229,35 @@ func (s *TLSFingerprintProfileService) ResolveTLSProfile(account *Account) *tlsf
 		}
 	}
 	if id == -1 {
-		// 按账号稳定地"随机"选择一个 profile
+		// 按账号稳定地"随机"选择一个 profile（只在自定义模板中选，内置 Profile 不参与）
 		if p := s.getRandomProfile(account.ID); p != nil {
 			return p
 		}
 	}
-	// TLS 启用但无绑定 profile → 空 Profile → dialer 使用内置默认值
-	return &tlsfingerprint.Profile{Name: "Built-in Default (Claude Code CLI)"}
+	return s.builtinProfile(account.ID)
+}
+
+// builtinProfile returns the built-in ClientHello for an account without a
+// usable bound profile: the Claude Code 2.1.337 capture for accounts on the
+// gateway.tls_fingerprint.next_account_ids list, the default one otherwise.
+func (s *TLSFingerprintProfileService) builtinProfile(accountID int64) *tlsfingerprint.Profile {
+	if s.nextBuiltinAccounts.Contains(accountID) {
+		return tlsfingerprint.ClaudeCodeProfile()
+	}
+	// 空 Profile → dialer 使用内置默认值
+	return &tlsfingerprint.Profile{Name: BuiltinDefaultTLSProfileName}
+}
+
+// TLSProfileLogName renders the TLS profile choice for request logs: the
+// profile name, or "off" when the request is sent without a fingerprint.
+func TLSProfileLogName(profile *tlsfingerprint.Profile) string {
+	if profile == nil {
+		return "off"
+	}
+	if profile.Name == "" {
+		return "unnamed"
+	}
+	return profile.Name
 }
 
 // --- 缓存管理 ---

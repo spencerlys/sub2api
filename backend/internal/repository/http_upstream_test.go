@@ -144,6 +144,50 @@ func TestHTTPUpstreamAcquireClientWithTLSIsolatesDistinctProfilesAndEvictsOnChan
 	require.NotSame(t, accEntryA.client, accEntryB.client, "switching TLS profile on the same account must not reuse old client")
 }
 
+// The two built-in ClientHellos (default for most accounts, Claude Code 2.1.337
+// for accounts on gateway.tls_fingerprint.next_account_ids) must never share a
+// cached client or connection pool, even on a shared proxy; accounts on the same
+// built-in still share one.
+func TestHTTPUpstreamBuiltinTLSProfilesNeverShareClients(t *testing.T) {
+	builtinDefault := func() *tlsfingerprint.Profile {
+		return &tlsfingerprint.Profile{Name: service.BuiltinDefaultTLSProfileName}
+	}
+	require.NotEqual(t, tlsProfileFingerprintKey(builtinDefault()), tlsProfileFingerprintKey(tlsfingerprint.ClaudeCodeProfile()))
+	require.Equal(t, tlsProfileFingerprintKey(tlsfingerprint.ClaudeCodeProfile()), tlsProfileFingerprintKey(tlsfingerprint.ClaudeCodeProfile()))
+	// Unlisted accounts keep the key (and therefore the pools) they have today.
+	require.Equal(t, tlsProfileFingerprintKey(&tlsfingerprint.Profile{}), tlsProfileFingerprintKey(builtinDefault()))
+
+	for _, isolation := range []string{config.ConnectionPoolIsolationProxy, config.ConnectionPoolIsolationAccountProxy, config.ConnectionPoolIsolationAccount} {
+		t.Run(isolation, func(t *testing.T) {
+			svc := NewHTTPUpstream(&config.Config{
+				Gateway: config.GatewayConfig{ConnectionPoolIsolation: isolation},
+			}).(*httpUpstreamService)
+			const proxy = "http://user:secret@127.0.0.1:8080"
+
+			unlisted, err := svc.acquireClientWithTLS(proxy, 101, 2, builtinDefault(), service.HTTPUpstreamProfileDefault)
+			require.NoError(t, err)
+			listed, err := svc.acquireClientWithTLS(proxy, 102, 2, tlsfingerprint.ClaudeCodeProfile(), service.HTTPUpstreamProfileDefault)
+			require.NoError(t, err)
+			require.NotSame(t, unlisted.client, listed.client)
+			require.NotEqual(t, unlisted.poolKey, listed.poolKey)
+
+			// Same account, built-in switched (list changed): no reuse either.
+			switched, err := svc.acquireClientWithTLS(proxy, 101, 2, tlsfingerprint.ClaudeCodeProfile(), service.HTTPUpstreamProfileDefault)
+			require.NoError(t, err)
+			require.NotSame(t, unlisted.client, switched.client)
+
+			if isolation == config.ConnectionPoolIsolationProxy {
+				again, err := svc.acquireClientWithTLS(proxy, 103, 2, tlsfingerprint.ClaudeCodeProfile(), service.HTTPUpstreamProfileDefault)
+				require.NoError(t, err)
+				require.Same(t, listed.client, again.client, "listed accounts on one proxy share the Claude Code pool")
+				againDefault, err := svc.acquireClientWithTLS(proxy, 104, 2, builtinDefault(), service.HTTPUpstreamProfileDefault)
+				require.NoError(t, err)
+				require.Same(t, unlisted.client, againDefault.client, "unlisted accounts on one proxy share the default pool")
+			}
+		})
+	}
+}
+
 func startTestSOCKS5Proxy(t *testing.T) (string, *atomic.Int64) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

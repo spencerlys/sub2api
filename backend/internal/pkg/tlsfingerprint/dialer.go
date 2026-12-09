@@ -1,6 +1,5 @@
 // Package tlsfingerprint provides TLS fingerprint simulation for HTTP clients.
-// It uses the utls library to create TLS connections whose ClientHello matches a
-// configured client; the built-in default matches the Claude Code CLI native build.
+// It uses the utls library to create TLS connections that mimic Node.js/Claude Code clients.
 package tlsfingerprint
 
 import (
@@ -34,7 +33,7 @@ type Profile struct {
 	SupportedVersions   []uint16 // Empty uses [TLS1.3, TLS1.2]
 	KeyShareGroups      []uint16 // Empty uses [X25519]
 	PSKModes            []uint16 // Empty uses [psk_dhe_ke]
-	Extensions          []uint16 // Extension type IDs in order; empty uses defaultExtensionOrder
+	Extensions          []uint16 // Extension type IDs in order; empty uses default Node.js 24.x order
 }
 
 // DialFunc establishes the underlying TCP connection (to the target or to the proxy).
@@ -117,22 +116,12 @@ type SOCKS5ProxyDialer struct {
 	opts     dialOptions
 }
 
-// Default TLS fingerprint values: the Claude Code CLI native build, which runs on
-// Bun (BoringSSL), not Node.js/OpenSSL. Captured from Claude Code 2.1.337
-// (macOS arm64) with a local listener; the BoringSSL ClientHello does not depend
-// on the OS. Its X-Stainless-Runtime-Version header reports Bun's Node-compat
-// version, which is why older captures were labelled "Node.js 24.x".
-//
-// JA3 Hash: 1523504b38f0fae0d881d4b6554aac1b
-// JA4:      t13d1713h1_5b57614c22b0_7f527383e249
-//
-// Previous default (older Bun, with GREASE-ECH and no post-quantum key share):
-// JA3 44f88fca027f27bab4bb08d4af15f23e / JA4 t13d1714h1_5b57614c22b0_7baf387fc6ff.
-// To refresh: capture the current CLI's ClientHello against a local TLS listener
-// (see dialer_local_test.go for the JA3/JA4 computation) and update these values
-// together with expected_fingerprint_test.go.
+// Default TLS fingerprint values captured from Claude Code (Node.js 24.x)
+// Captured via tls-fingerprint-web capture server
+// JA3 Hash: 44f88fca027f27bab4bb08d4af15f23e
+// JA4:      t13d1714h1_5b57614c22b0_7baf387fc6ff
 var (
-	// defaultCipherSuites contains the 17 cipher suites of the Claude Code (Bun) ClientHello
+	// defaultCipherSuites contains the 17 cipher suites from Node.js 24.x
 	// Order is critical for JA3 fingerprint matching
 	defaultCipherSuites = []uint16{
 		// TLS 1.3 cipher suites
@@ -165,26 +154,19 @@ var (
 		0x0035, // TLS_RSA_WITH_AES_256_CBC_SHA
 	}
 
-	// defaultCurves contains the 4 supported groups (post-quantum hybrid first)
+	// defaultCurves contains the 3 supported groups from Node.js 24.x
 	defaultCurves = []utls.CurveID{
-		utls.X25519MLKEM768, // 0x11ec
-		utls.X25519,         // 0x001d
-		utls.CurveP256,      // 0x0017 (secp256r1)
-		utls.CurveP384,      // 0x0018 (secp384r1)
+		utls.X25519,    // 0x001d
+		utls.CurveP256, // 0x0017 (secp256r1)
+		utls.CurveP384, // 0x0018 (secp384r1)
 	}
 
-	// defaultKeyShareGroups are the key shares sent in the ClientHello
-	defaultKeyShareGroups = []utls.CurveID{
-		utls.X25519MLKEM768,
-		utls.X25519,
-	}
-
-	// defaultPointFormats contains the point formats
+	// defaultPointFormats contains point formats from Node.js 24.x
 	defaultPointFormats = []uint16{
 		0, // uncompressed
 	}
 
-	// defaultSignatureAlgorithms contains the 11 signature algorithms
+	// defaultSignatureAlgorithms contains the 9 signature algorithms from Node.js 24.x
 	defaultSignatureAlgorithms = []utls.SignatureScheme{
 		0x0403, // ecdsa_secp256r1_sha256
 		0x0804, // rsa_pss_rsae_sha256
@@ -194,8 +176,6 @@ var (
 		0x0501, // rsa_pkcs1_sha384
 		0x0806, // rsa_pss_rsae_sha512
 		0x0601, // rsa_pkcs1_sha512
-		0x0807, // ed25519
-		0x0603, // ecdsa_secp521r1_sha512
 		0x0201, // rsa_pkcs1_sha1
 	}
 )
@@ -484,10 +464,11 @@ func toUTLSCurves(curves []uint16) []utls.CurveID {
 	return result
 }
 
-// defaultExtensionOrder is the Claude Code (Bun/BoringSSL) extension order.
+// defaultExtensionOrder is the Node.js 24.x extension order.
 // Used when Profile.Extensions is empty.
 var defaultExtensionOrder = []uint16{
 	0,     // server_name
+	65037, // encrypted_client_hello
 	23,    // extended_master_secret
 	65281, // renegotiation_info
 	10,    // supported_groups
@@ -544,7 +525,7 @@ func buildClientHelloSpecFromProfile(profile *Profile) *utls.ClientHelloSpec {
 		supportedVersions = profile.SupportedVersions
 	}
 
-	keyShareGroups := defaultKeyShareGroups
+	keyShareGroups := []utls.CurveID{utls.X25519}
 	if profile != nil && len(profile.KeyShareGroups) > 0 {
 		keyShareGroups = toUTLSCurves(profile.KeyShareGroups)
 	}

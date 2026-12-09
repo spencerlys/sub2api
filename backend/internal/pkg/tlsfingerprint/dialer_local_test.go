@@ -640,48 +640,157 @@ func TestHTTPProxyDialer_TunnelsFingerprintedHello(t *testing.T) {
 	}
 }
 
-func TestHandshake_DefaultProfileNegotiatesPostQuantumKeyShare(t *testing.T) {
-	cert, pool := newTestCert(t, "api.example.test")
-	addr, states := startTLSServer(t, &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"http/1.1"}})
-	conn, err := dialLocal(t, nil, addr, "api.example.test:443", withRootCAs(pool))
-	if err != nil {
-		t.Fatalf("handshake failed: %v", err)
+// ---- Built-in ClientHellos, field by field --------------------------------
+
+func helloFields(h *capturedHello) map[string]string {
+	pf := make([]uint16, len(h.pointFormats))
+	for i, p := range h.pointFormats {
+		pf[i] = uint16(p)
 	}
-	_ = conn.Close()
-	select {
-	case st := <-states:
-		if st.CurveID != tls.X25519MLKEM768 {
-			t.Fatalf("server negotiated group %v, want X25519MLKEM768", st.CurveID)
-		}
-		if st.NegotiatedProtocol != "http/1.1" {
-			t.Fatalf("ALPN %q, want http/1.1", st.NegotiatedProtocol)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("server did not complete handshake")
+	return map[string]string{
+		"ciphers":      joinU16(h.ciphers, ","),
+		"extensions":   joinU16(h.extensions, ","),
+		"curves":       joinU16(h.curves, ","),
+		"keyShares":    joinU16(h.keyShares, ","),
+		"sigAlgs":      joinU16(h.sigAlgs, ","),
+		"versions":     joinU16(h.versions, ","),
+		"pointFormats": joinU16(pf, ","),
+		"alpn":         strings.Join(h.alpn, ","),
+		"sni":          h.sni,
 	}
 }
 
-// The real Claude Code ClientHello as captured from the CLI binary; the default
-// profile must reproduce it field by field, not just by hash.
-func TestLocalCapture_DefaultMatchesCapturedClaudeCode(t *testing.T) {
-	h := captureHello(t, nil)
-	want := map[string]string{
-		"extensions": "0,23,65281,10,11,35,16,5,13,18,51,45,43",
-		"curves":     "4588,29,23,24",
-		"keyShares":  "4588,29",
-		"sigAlgs":    "1027,2052,1025,1283,2053,1281,2054,1537,2055,1539,513",
-		"versions":   "772,771",
-	}
-	got := map[string]string{
-		"extensions": joinU16(h.extensions, ","),
-		"curves":     joinU16(h.curves, ","),
-		"keyShares":  joinU16(h.keyShares, ","),
-		"sigAlgs":    joinU16(h.sigAlgs, ","),
-		"versions":   joinU16(h.versions, ","),
-	}
+func assertHelloFields(t *testing.T, h *capturedHello, want map[string]string) {
+	t.Helper()
+	got := helloFields(h)
 	for k, w := range want {
 		if got[k] != w {
 			t.Errorf("%s = %s, want %s", k, got[k], w)
 		}
+	}
+}
+
+const builtinCipherSuites = "4865,4866,4867,49195,49199,49196,49200,52393,52392,49161,49171,49162,49172,156,157,47,53"
+
+// The default (empty) profile is the ClientHello production sends today. A
+// Profile that only carries a name, which is what ResolveTLSProfile returns for
+// accounts without a bound profile, must produce exactly the same hello.
+func TestLocalCapture_DefaultMatchesProductionHello(t *testing.T) {
+	want := map[string]string{
+		"ciphers":      builtinCipherSuites,
+		"extensions":   "0,65037,23,65281,10,11,35,16,5,13,18,51,45,43",
+		"curves":       "29,23,24",
+		"keyShares":    "29",
+		"sigAlgs":      "1027,2052,1025,1283,2053,1281,2054,1537,513",
+		"versions":     "772,771",
+		"pointFormats": "0",
+		"alpn":         "http/1.1",
+		"sni":          "api.example.test",
+	}
+	for _, p := range []*Profile{nil, {Name: "Built-in Default (Node.js 24.x)"}} {
+		h := captureHello(t, p)
+		assertHelloFields(t, h, want)
+		if got := h.ja4(); got != expectedDefaultJA4 {
+			t.Errorf("JA4 = %s, want %s", got, expectedDefaultJA4)
+		}
+		if _, ja3 := h.ja3(); ja3 != expectedDefaultJA3 {
+			t.Errorf("JA3 = %s, want %s", ja3, expectedDefaultJA3)
+		}
+	}
+}
+
+// The real Claude Code 2.1.337 ClientHello as captured from the CLI binary;
+// ClaudeCodeProfile must reproduce it field by field, not just by hash.
+func TestLocalCapture_ClaudeCodeProfileMatchesCapturedHello(t *testing.T) {
+	h := captureHello(t, ClaudeCodeProfile())
+	assertHelloFields(t, h, map[string]string{
+		"ciphers":      builtinCipherSuites,
+		"extensions":   "0,23,65281,10,11,35,16,5,13,18,51,45,43",
+		"curves":       "4588,29,23,24",
+		"keyShares":    "4588,29",
+		"sigAlgs":      "1027,2052,1025,1283,2053,1281,2054,1537,2055,1539,513",
+		"versions":     "772,771",
+		"pointFormats": "0",
+		"alpn":         "http/1.1",
+		"sni":          "api.example.test",
+	})
+	_, ja3 := h.ja3()
+	t.Logf("Claude Code profile JA3=%s JA4=%s", ja3, h.ja4())
+	if got := h.ja4(); got != expectedClaudeCodeJA4 {
+		t.Errorf("JA4 = %s, want %s", got, expectedClaudeCodeJA4)
+	}
+	if ja3 != expectedClaudeCodeJA3 {
+		t.Errorf("JA3 = %s, want %s", ja3, expectedClaudeCodeJA3)
+	}
+}
+
+func TestHandshake_BuiltinKeyShareNegotiation(t *testing.T) {
+	cases := []struct {
+		name    string
+		profile *Profile
+		want    tls.CurveID
+	}{
+		{"default", nil, tls.X25519},
+		{"claude code", ClaudeCodeProfile(), tls.X25519MLKEM768},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cert, pool := newTestCert(t, "api.example.test")
+			addr, states := startTLSServer(t, &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"http/1.1"}})
+			conn, err := dialLocal(t, tc.profile, addr, "api.example.test:443", withRootCAs(pool))
+			if err != nil {
+				t.Fatalf("handshake failed: %v", err)
+			}
+			_ = conn.Close()
+			select {
+			case st := <-states:
+				if st.CurveID != tc.want {
+					t.Fatalf("server negotiated group %v, want %v", st.CurveID, tc.want)
+				}
+				if st.NegotiatedProtocol != "http/1.1" {
+					t.Fatalf("ALPN %q, want http/1.1", st.NegotiatedProtocol)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("server did not complete handshake")
+			}
+		})
+	}
+}
+
+func TestHTTPProxyDialer_TunnelsClaudeCodeHello(t *testing.T) {
+	captureAddr, hellos := startHelloCapture(t)
+	proxyAddr, reqs := startConnectProxy(t, nil, captureAddr)
+	u, _ := url.Parse("http://" + proxyAddr)
+	d := NewHTTPProxyDialer(ClaudeCodeProfile(), u, WithHandshakeTimeout(3*time.Second))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if conn, err := d.DialTLSContext(ctx, "tcp", "api.example.test:443"); err == nil {
+		_ = conn.Close()
+	}
+	select {
+	case <-reqs:
+	case <-time.After(5 * time.Second):
+		t.Fatal("proxy never received CONNECT")
+	}
+	select {
+	case h, ok := <-hellos:
+		if !ok || h == nil || h.ja4() != expectedClaudeCodeJA4 {
+			t.Fatalf("unexpected tunnelled hello: %+v", h)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for tunnelled ClientHello")
+	}
+}
+
+func TestClaudeCodeProfile_ReturnsIndependentCopies(t *testing.T) {
+	a := ClaudeCodeProfile()
+	a.Curves[0] = 0
+	a.Extensions = a.Extensions[:1]
+	b := ClaudeCodeProfile()
+	if b.Curves[0] != 0x11ec || len(b.Extensions) != 13 {
+		t.Fatalf("ClaudeCodeProfile shares state between calls: %+v", b)
+	}
+	if b.Name != ClaudeCodeProfileName {
+		t.Fatalf("Name = %q, want %q", b.Name, ClaudeCodeProfileName)
 	}
 }

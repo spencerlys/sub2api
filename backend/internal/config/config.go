@@ -1562,6 +1562,13 @@ type TLSFingerprintConfig struct {
 	// Profiles: 预定义的TLS指纹配置模板
 	// key 为模板名称，如 "claude_cli_v2", "chrome_120" 等
 	Profiles map[string]TLSProfileConfig `mapstructure:"profiles"`
+	// NextAccountIDs: 新指纹灰度名单（账号 ID）。名单内的账号启用 TLS 指纹且未绑定
+	// 自定义模板时，改用内置 "Built-in Claude Code 2.1.337" ClientHello
+	// （其余账号继续使用 "Built-in Default (Node.js 24.x)"）。
+	// 逗号分隔（环境变量 GATEWAY_TLS_FINGERPRINT_NEXT_ACCOUNT_IDS="12,34"）或 YAML 列表；
+	// "*" 表示全部账号；空（默认）表示不启用。
+	// 非正整数条目在启动时告警并忽略。
+	NextAccountIDs []string `mapstructure:"next_account_ids"`
 }
 
 // TLSProfileConfig 单个TLS指纹模板的配置
@@ -2143,6 +2150,12 @@ func load(allowMissingJWTSecret bool) (*Config, error) {
 			"mode", m,
 			"valid_modes", []string{UMQModeSerialize, UMQModeThrottle})
 		cfg.Gateway.UserMessageQueue.Mode = ""
+	}
+
+	// 新指纹灰度名单：非法条目在加载时一次性 warn 并忽略（不阻断启动）
+	if _, invalid := ParseAccountIDSet(cfg.Gateway.TLSFingerprint.NextAccountIDs); len(invalid) > 0 {
+		slog.Warn("gateway.tls_fingerprint.next_account_ids: ignoring entries that are not positive account IDs or *",
+			"invalid", invalid)
 	}
 
 	// Auto-generate TOTP encryption key if not set (32 bytes = 64 hex chars for AES-256)
@@ -2790,6 +2803,8 @@ func setDefaults() {
 	viper.SetDefault("gateway.user_message_queue.cleanup_interval_seconds", 60)
 
 	viper.SetDefault("gateway.tls_fingerprint.enabled", true)
+	// 新指纹灰度名单：默认空（不启用）；注册默认值使 GATEWAY_TLS_FINGERPRINT_NEXT_ACCOUNT_IDS 可达
+	viper.SetDefault("gateway.tls_fingerprint.next_account_ids", []string{})
 	viper.SetDefault("concurrency.ping_interval", 10)
 
 	// TokenRefresh

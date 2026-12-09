@@ -651,6 +651,17 @@ gateway:
   # 默认模板 "claude_cli_v2" 模拟 Node.js 20.x 指纹
   tls_fingerprint:
     enabled: true
+    # Canary list for the newer built-in ClientHello "Built-in Claude Code 2.1.337".
+    # Listed accounts that enable TLS fingerprinting without a bound profile send it
+    # instead of "Built-in Default (Node.js 24.x)". Accounts bound to a profile keep
+    # it. Comma-separated IDs or a list; "*" = every account; empty (default) = none.
+    # Invalid entries are ignored with a startup warning.
+    # Env: GATEWAY_TLS_FINGERPRINT_NEXT_ACCOUNT_IDS
+    # 新指纹灰度名单：名单内账号（启用 TLS 指纹且未绑定自定义模板时）改用新内置
+    # ClientHello。逗号分隔 ID 或列表；"*" 表示全部账号；空（默认）表示不启用；
+    # 非法条目启动时告警并忽略。
+    # next_account_ids: "12,34"
+    next_account_ids: []
     # profiles:
     #   profile_1:
     #     name: "Custom Profile 1"
