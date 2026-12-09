@@ -36,11 +36,19 @@ const (
 	antigravitySmartRetryMaxAttempts    = 1                // 智能重试最大次数（仅重试 1 次，防止重复限流/长期等待）
 	antigravityDefaultRateLimitDuration = 30 * time.Second // 默认限流时间（无 retryDelay 时使用）
 
-	// MODEL_CAPACITY_EXHAUSTED 专用重试参数
+	// MODEL_CAPACITY_EXHAUSTED 专用重试参数（非 OAuth 账号沿用）
 	// 模型容量不足时，所有账号共享同一容量池，切换账号无意义
 	// 使用固定 1s 间隔重试，最多重试 60 次
 	antigravityModelCapacityRetryMaxAttempts = 60
 	antigravityModelCapacityRetryWait        = 1 * time.Second
+
+	// antigravityModelCapacityOAuthMaxAttempts OAuth 账号遇到 MODEL_CAPACITY_EXHAUSTED 时，
+	// 一个网关请求在同一账号上的上游请求总数上限（含首次）。
+	// 按上面的 60 次 × 1s，一个请求一分钟内向同一账号发 61 次请求；Google 已明确该模型
+	// 此刻没有容量，连续追打同一账号只会让账号持续承受被拒的请求。首次失败后依次等待
+	// antigravityModelCapacityOAuthRetryWaits 再试，仍失败则按原有耗尽路径交回
+	// （10s 全局去重 + 返回 503，由上层切换账号）。
+	antigravityModelCapacityOAuthMaxAttempts = 3
 
 	// Google RPC 状态和类型常量
 	googleRPCStatusResourceExhausted      = "RESOURCE_EXHAUSTED"
@@ -71,6 +79,13 @@ const (
 // 匹配时使用 strings.Contains，无需完全匹配
 var antigravityPassthroughErrorMessages = []string{
 	"prompt is too long",
+}
+
+// antigravityModelCapacityOAuthRetryWaits OAuth 账号 MODEL_CAPACITY_EXHAUSTED 每次同号重试前的等待
+// （逐次增长）。长度即重试次数，由数组长度保证与 antigravityModelCapacityOAuthMaxAttempts 一致。
+var antigravityModelCapacityOAuthRetryWaits = [antigravityModelCapacityOAuthMaxAttempts - 1]time.Duration{
+	2 * time.Second,
+	5 * time.Second,
 }
 
 // MODEL_CAPACITY_EXHAUSTED 全局去重：避免多个并发请求同时对同一模型进行容量耗尽重试

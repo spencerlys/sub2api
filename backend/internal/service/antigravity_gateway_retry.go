@@ -187,11 +187,17 @@ func (s *AntigravityGatewayService) handleSmartRetry(p antigravityRetryLoopParam
 		var lastRetryResp *http.Response
 		var lastRetryBody []byte
 
-		// MODEL_CAPACITY_EXHAUSTED 使用独立的重试参数（60 次，固定 1s 间隔）
+		// MODEL_CAPACITY_EXHAUSTED 使用独立的重试参数：OAuth 账号同号最多
+		// antigravityModelCapacityOAuthMaxAttempts 次（含首次，等待逐次增长），其他账号 60 次、固定 1s 间隔
 		maxAttempts := antigravitySmartRetryMaxAttempts
+		capacityWaits := []time.Duration(nil)
 		if isModelCapacityExhausted {
 			maxAttempts = antigravityModelCapacityRetryMaxAttempts
 			waitDuration = antigravityModelCapacityRetryWait
+			if isAntigravityOAuthAccount(p.account.Platform, p.account.Type) {
+				capacityWaits = antigravityModelCapacityOAuthRetryWaits[:]
+				maxAttempts = len(capacityWaits)
+			}
 
 			// 全局去重：如果其他 goroutine 已在重试同一模型且尚在 cooldown 中，直接返回 503
 			if modelName != "" {
@@ -217,6 +223,12 @@ func (s *AntigravityGatewayService) handleSmartRetry(p antigravityRetryLoopParam
 			waitDuration = retryAfter
 		}
 		for attempt := 1; attempt <= maxAttempts; attempt++ {
+			if capacityWaits != nil {
+				waitDuration = capacityWaits[attempt-1]
+				if retryAfter > waitDuration {
+					waitDuration = retryAfter
+				}
+			}
 			log.Printf("%s status=%d oauth_smart_retry attempt=%d/%d delay=%v model=%s account=%d",
 				p.prefix, resp.StatusCode, attempt, maxAttempts, waitDuration, modelName, p.account.ID)
 
