@@ -499,6 +499,13 @@ func (s *RateLimitService) HandleUpstreamError(ctx context.Context, account *Acc
 				shouldDisable = true
 				break
 			}
+			// Anthropic 明确回报 access token 已被吊销（而非过期）：刷新服务只在临近过期时刷新，
+			// 冷却结束后同一个 token 会再被发往上游。改为请求一次强制刷新并保持不可调度直到有结论。
+			if authAccount.Platform == PlatformAnthropic && isAnthropicOAuthTokenRevokedBody(responseBody) {
+				s.handleAnthropicOAuthTokenRevoked(ctx, authAccount, upstreamMsg)
+				shouldDisable = true
+				break
+			}
 			// 2. 临时不可调度，替代 SetError（保持 status=active 让刷新服务能拾取）
 			// 注意：此处不再写回 account.Credentials/expires_at。
 			// 原实现使用请求开始时的 account 快照整列覆盖 credentials JSONB（见
@@ -526,15 +533,7 @@ func (s *RateLimitService) HandleUpstreamError(ctx context.Context, account *Acc
 					slog.Info("antigravity_401_force_refresh_marked", "account_id", authAccount.ID)
 				}
 			}
-			cooldownMinutes := s.cfg.RateLimit.OAuth401CooldownMinutes
-			if cooldownMinutes <= 0 {
-				cooldownMinutes = 10
-			}
-			until := time.Now().Add(time.Duration(cooldownMinutes) * time.Minute)
-			s.notifyAccountSchedulingBlocked(authAccount, until, "oauth_401")
-			if err := s.accountRepo.SetTempUnschedulable(ctx, authAccount.ID, until, msg); err != nil {
-				slog.Warn("oauth_401_set_temp_unschedulable_failed", "account_id", authAccount.ID, "error", err)
-			}
+			s.setOAuth401Cooldown(ctx, authAccount, msg)
 			shouldDisable = true
 		} else {
 			// 非 OAuth：保持 SetError 行为
@@ -984,6 +983,19 @@ func (s *RateLimitService) handleAuthError(ctx context.Context, account *Account
 		return
 	}
 	slog.Warn("account_disabled_auth_error", "account_id", account.ID, "error", errorMsg)
+}
+
+// setOAuth401Cooldown 让 OAuth 账号在 401 后临时不可调度（保持 status=active，由刷新服务恢复）。
+func (s *RateLimitService) setOAuth401Cooldown(ctx context.Context, account *Account, reason string) {
+	cooldownMinutes := s.cfg.RateLimit.OAuth401CooldownMinutes
+	if cooldownMinutes <= 0 {
+		cooldownMinutes = 10
+	}
+	until := time.Now().Add(time.Duration(cooldownMinutes) * time.Minute)
+	s.notifyAccountSchedulingBlocked(account, until, "oauth_401")
+	if err := s.accountRepo.SetTempUnschedulable(ctx, account.ID, until, reason); err != nil {
+		slog.Warn("oauth_401_set_temp_unschedulable_failed", "account_id", account.ID, "error", err)
+	}
 }
 
 func buildForbiddenErrorMessage(prefix string, upstreamMsg string, responseBody []byte, fallback string) string {

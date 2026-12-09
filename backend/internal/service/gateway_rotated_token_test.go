@@ -20,11 +20,12 @@ import (
 
 type rotatedClaudeTokenRepo struct {
 	AccountRepository
-	account       *Account
-	err           error
-	reads         int
-	cooldownCalls int
-	errorCalls    int
+	account              *Account
+	err                  error
+	reads                int
+	cooldownCalls        int
+	errorCalls           int
+	forceRefreshRequests int
 }
 
 func (r *rotatedClaudeTokenRepo) GetByID(_ context.Context, id int64) (*Account, error) {
@@ -39,6 +40,13 @@ func (r *rotatedClaudeTokenRepo) SetTempUnschedulable(context.Context, int64, ti
 
 func (r *rotatedClaudeTokenRepo) SetError(context.Context, int64, string) error {
 	r.errorCalls++
+	return nil
+}
+
+func (r *rotatedClaudeTokenRepo) UpdateExtra(_ context.Context, _ int64, updates map[string]any) error {
+	if requested, _ := updates[claudeForceTokenRefreshExtraKey].(bool); requested {
+		r.forceRefreshRequests++
+	}
 	return nil
 }
 
@@ -201,6 +209,7 @@ func TestGatewayService_RotatedClaudeToken(t *testing.T) {
 					}
 					require.Equal(t, tc.wantCalls, calls)
 					require.Equal(t, tc.wantCooldown, repo.cooldownCalls)
+					require.Equal(t, tc.wantCooldown, repo.forceRefreshRequests, "an unrecovered revoked token requests one forced refresh")
 					require.Equal(t, tc.wantError, repo.errorCalls)
 					require.Equal(t, snapshotToken, account.GetCredential("access_token"), "do not mutate the shared account snapshot")
 					require.Equal(t, "new-refresh-token", latest.GetCredential("refresh_token"), "do not overwrite rotated credentials")

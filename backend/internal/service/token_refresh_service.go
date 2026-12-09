@@ -1001,6 +1001,7 @@ func (s *TokenRefreshService) refreshWithRetryWithRateGate(
 				s.notifyAccountSchedulingBlocked(account, time.Time{}, "token_refresh_non_retryable")
 			}
 			s.clearAntigravityForceTokenRefresh(ctx, account, "non_retryable")
+			s.clearClaudeForceTokenRefresh(ctx, account, false)
 			persistentlyBlocked := false
 			var setErr error
 			if isGrokOAuth {
@@ -1170,6 +1171,7 @@ func (s *TokenRefreshService) retryBackoff(accountID int64, attempt int) time.Du
 // postRefreshActions 刷新成功后的后续动作（清除错误状态、缓存失效、调度器同步等）
 func (s *TokenRefreshService) postRefreshActions(ctx context.Context, account *Account) {
 	s.clearAntigravityForceTokenRefresh(ctx, account, "success")
+	s.clearClaudeForceTokenRefresh(ctx, account, true)
 
 	// Antigravity 账户：如果之前是因为缺少 project_id 而标记为 error，现在成功获取到了，清除错误状态
 	if account.Platform == PlatformAntigravity &&
