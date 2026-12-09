@@ -2,8 +2,10 @@ package repository
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/oauth"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/proxyurl"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/util/logredact"
 
@@ -20,9 +23,10 @@ import (
 
 func NewClaudeOAuthClient() service.ClaudeOAuthClient {
 	return &claudeOAuthService{
-		baseURL:       "https://claude.ai",
-		tokenURL:      oauth.TokenURL,
-		clientFactory: createReqClient,
+		baseURL:            "https://claude.ai",
+		tokenURL:           oauth.TokenURL,
+		clientFactory:      createReqClient,
+		tokenClientFactory: createTokenReqClient,
 	}
 }
 
@@ -30,6 +34,16 @@ type claudeOAuthService struct {
 	baseURL       string
 	tokenURL      string
 	clientFactory func(proxyURL string) (*req.Client, error)
+	// tokenClientFactory serves the token endpoint (code exchange / refresh), which
+	// the real CLI calls itself (axios on Bun). nil falls back to clientFactory.
+	tokenClientFactory func(proxyURL string) (*req.Client, error)
+}
+
+func (s *claudeOAuthService) tokenClient(proxyURL string) (*req.Client, error) {
+	if s.tokenClientFactory != nil {
+		return s.tokenClientFactory(proxyURL)
+	}
+	return s.clientFactory(proxyURL)
 }
 
 func (s *claudeOAuthService) GetOrganizationUUID(ctx context.Context, sessionKey, proxyURL string) (string, error) {
@@ -172,7 +186,7 @@ func (s *claudeOAuthService) GetAuthorizationCode(ctx context.Context, sessionKe
 }
 
 func (s *claudeOAuthService) ExchangeCodeForToken(ctx context.Context, code, codeVerifier, state, proxyURL string, isSetupToken bool) (*oauth.TokenResponse, error) {
-	client, err := s.clientFactory(proxyURL)
+	client, err := s.tokenClient(proxyURL)
 	if err != nil {
 		return nil, fmt.Errorf("create HTTP client: %w", err)
 	}
@@ -228,7 +242,7 @@ func (s *claudeOAuthService) ExchangeCodeForToken(ctx context.Context, code, cod
 }
 
 func (s *claudeOAuthService) RefreshToken(ctx context.Context, refreshToken, proxyURL string) (*oauth.TokenResponse, error) {
-	client, err := s.clientFactory(proxyURL)
+	client, err := s.tokenClient(proxyURL)
 	if err != nil {
 		return nil, fmt.Errorf("create HTTP client: %w", err)
 	}
@@ -267,6 +281,32 @@ func createReqClient(proxyURL string) (*req.Client, error) {
 		SetTimeout(60 * time.Second).
 		ImpersonateChrome().
 		SetCookieJar(nil) // 禁用 CookieJar
+
+	trimmed, _, err := proxyurl.Parse(proxyURL)
+	if err != nil {
+		return nil, err
+	}
+	if trimmed != "" {
+		client.SetProxyURL(trimmed)
+	}
+
+	return instrumentReqClient(client), nil
+}
+
+// createTokenReqClient builds the client for the OAuth token endpoint. These calls
+// are made by the CLI itself (UA axios/x.y.z), so they must not carry the Chrome
+// impersonation used for the claude.ai browser steps: Chrome 120 TLS + h2 +
+// sec-ch-ua/sec-fetch/zh-CN headers under an axios User-Agent is an impossible
+// client. Use the built-in Claude Code ClientHello over HTTP/1.1 instead; the
+// hook also applies inside HTTP CONNECT and SOCKS5 tunnels.
+func createTokenReqClient(proxyURL string) (*req.Client, error) {
+	client := req.C().
+		SetTimeout(60 * time.Second).
+		SetCookieJar(nil).
+		EnableForceHTTP1()
+	client.GetTransport().SetTLSHandshake(func(ctx context.Context, addr string, plainConn net.Conn) (net.Conn, *tls.ConnectionState, error) {
+		return tlsfingerprint.ClientHandshake(ctx, plainConn, nil, addr)
+	})
 
 	trimmed, _, err := proxyurl.Parse(proxyURL)
 	if err != nil {

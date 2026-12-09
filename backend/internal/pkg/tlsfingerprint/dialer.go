@@ -642,3 +642,38 @@ func toUint8s(vals []uint16) []uint8 {
 	}
 	return out
 }
+
+// ClientHandshake performs the fingerprinted TLS handshake on an already
+// established connection (direct, or a tunnel opened by a proxy) and returns the
+// TLS connection plus a crypto/tls view of its state. Its shape matches
+// imroc/req's Transport.SetTLSHandshake hook. addr may be "host" or "host:port".
+// Certificate verification and the http/1.1-only ALPN rule are the same as for
+// the dialers.
+func ClientHandshake(ctx context.Context, plainConn net.Conn, profile *Profile, addr string, opts ...Option) (net.Conn, *tls.ConnectionState, error) {
+	o := newDialOptions(opts)
+	hsCtx, cancel := o.withHandshakeDeadline(ctx)
+	defer cancel()
+	conn, err := performTLSHandshake(hsCtx, plainConn, profile, addr, o)
+	if err != nil {
+		return nil, nil, err
+	}
+	uconn, ok := conn.(*utls.UConn)
+	if !ok {
+		_ = conn.Close()
+		return nil, nil, errors.New("tls fingerprint: unexpected connection type")
+	}
+	cs := uconn.ConnectionState()
+	return uconn, &tls.ConnectionState{
+		Version:                     cs.Version,
+		HandshakeComplete:           cs.HandshakeComplete,
+		DidResume:                   cs.DidResume,
+		CipherSuite:                 cs.CipherSuite,
+		NegotiatedProtocol:          cs.NegotiatedProtocol,
+		NegotiatedProtocolIsMutual:  cs.NegotiatedProtocolIsMutual,
+		ServerName:                  cs.ServerName,
+		PeerCertificates:            cs.PeerCertificates,
+		VerifiedChains:              cs.VerifiedChains,
+		SignedCertificateTimestamps: cs.SignedCertificateTimestamps,
+		OCSPResponse:                cs.OCSPResponse,
+	}, nil
+}
