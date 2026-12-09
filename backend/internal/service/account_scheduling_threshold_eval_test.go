@@ -3,6 +3,7 @@
 package service
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -322,6 +323,41 @@ func TestEvaluateAccountSchedulingThreshold_AnthropicPreservesFractionalUtilizat
 
 	require.True(t, anthropicDecision.ShouldPause)
 	require.Equal(t, 92.0, anthropicDecision.UsedPercent)
+}
+
+// An account can overshoot its window: Anthropic then reports a fraction above 1.
+// That value must still read as a percentage above the threshold, otherwise the
+// account stops being paused at the moment it is most over its limit.
+func TestEvaluateAccountSchedulingThreshold_AnthropicUtilizationAboveOneStillPauses(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 6, 3, 12, 0, 0, 0, time.UTC)
+	until := now.Add(3 * time.Hour)
+	weekly := now.Add(72 * time.Hour)
+
+	for _, tc := range []struct {
+		name  string
+		extra map[string]any
+		want  float64
+	}{
+		{"5h float", map[string]any{"session_window_utilization": 1.03}, 103},
+		{"5h string", map[string]any{"session_window_utilization": "1.03"}, 103},
+		{"5h json number", map[string]any{"session_window_utilization": json.Number("1.2")}, 120},
+		{"7d float", map[string]any{"passive_usage_7d_utilization": 1.01, "passive_usage_7d_reset": float64(weekly.Unix())}, 101},
+		{"exactly full", map[string]any{"session_window_utilization": 1.0}, 100},
+		{"legacy percentage", map[string]any{"session_window_utilization": 96.0}, 96},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			account := &Account{Platform: PlatformAnthropic, SessionWindowEnd: &until, Extra: tc.extra}
+			decision := EvaluateAccountSchedulingThreshold(account, map[string]int{PlatformAnthropic: 95}, now)
+			require.True(t, decision.ShouldPause)
+			require.InDelta(t, tc.want, decision.UsedPercent, 0.001)
+		})
+	}
+
+	below := &Account{Platform: PlatformAnthropic, SessionWindowEnd: &until, Extra: map[string]any{"session_window_utilization": 37.0}}
+	require.False(t, EvaluateAccountSchedulingThreshold(below, map[string]int{PlatformAnthropic: 95}, now).ShouldPause,
+		"a legacy percentage below the threshold is not multiplied")
 }
 
 func TestEvaluateAccountSchedulingThreshold_AccountOverrideCanLowerOpenAIThreshold(t *testing.T) {

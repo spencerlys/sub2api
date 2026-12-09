@@ -473,19 +473,26 @@ func candidateMatchesThreshold(candidate *accountSchedulingThresholdCandidate, t
 	return candidate.usedPercent >= float64(threshold)
 }
 
+// utilizationFractionMax bounds what is read as a fraction of the window. The
+// stored value is Anthropic's own fraction and can pass 1 when an account
+// overshoots its window, so 1.03 means 103%, not 1.03%. Reading it as a
+// percentage would switch the threshold off exactly when it matters most.
+// Anything larger can only be a percentage and is kept as it is.
+const utilizationFractionMax = 10.0
+
+func utilizationFractionAsPercent(value float64) float64 {
+	if value >= 0 && value <= utilizationFractionMax {
+		return value * 100
+	}
+	return value
+}
+
 func utilizationAsPercent(raw any) float64 {
 	switch v := raw.(type) {
 	case float64:
-		if v >= 0 && v <= 1 {
-			return v * 100
-		}
-		return v
+		return utilizationFractionAsPercent(v)
 	case float32:
-		value := float64(v)
-		if value >= 0 && value <= 1 {
-			return value * 100
-		}
-		return value
+		return utilizationFractionAsPercent(float64(v))
 	case int:
 		return float64(v)
 	case int64:
@@ -495,8 +502,8 @@ func utilizationAsPercent(raw any) float64 {
 		if err != nil {
 			return 0
 		}
-		if strings.Contains(v.String(), ".") && value >= 0 && value <= 1 {
-			return value * 100
+		if strings.Contains(v.String(), ".") {
+			return utilizationFractionAsPercent(value)
 		}
 		return value
 	case string:
@@ -505,8 +512,8 @@ func utilizationAsPercent(raw any) float64 {
 		if err != nil {
 			return 0
 		}
-		if strings.Contains(trimmed, ".") && value >= 0 && value <= 1 {
-			return value * 100
+		if strings.Contains(trimmed, ".") {
+			return utilizationFractionAsPercent(value)
 		}
 		return value
 	default:
