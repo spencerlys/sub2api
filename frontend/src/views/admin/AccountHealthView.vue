@@ -1,168 +1,139 @@
-<template>
+    // The inline error explains a failed first load; a toast covers a failed refresh.
+    if (items.value.length) appStore.showError(err?.message || t('admin.accountHealth.loadFailed'))<template>
   <AppLayout>
-    <TablePageLayout>
-      <template #actions>
-        <OwnerEarningsCard v-if="isOwner" />
-        <AccountHealthTotals v-else :items="items" />
-      </template>
-
-      <template #filters>
-        <div class="flex flex-wrap items-center gap-3">
-          <div class="tabs inline-flex" role="tablist" :aria-label="t('admin.accountHealth.rangeLabel')">
-            <button
-              v-for="option in ACCOUNT_HEALTH_RANGES"
-              :key="option"
-              type="button"
-              role="tab"
-              class="tab"
-              :class="range === option ? 'tab-active' : ''"
-              :aria-selected="range === option"
-              :data-testid="`account-health-range-${option}`"
-              @click="setRange(option)"
-            >
-              {{ t(`admin.ops.timeRange.${option}`) }}
-            </button>
-          </div>
-
-          <OwnerSelect v-if="!isOwner" v-model="ownerUserId" />
-
-          <span v-if="windowText" class="text-xs text-gray-500 dark:text-gray-400">{{ windowText }}</span>
-
-          <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
-            <button
-              type="button"
-              class="btn btn-secondary"
-              :disabled="loading"
-              :title="t('common.refresh')"
-              data-testid="account-health-refresh"
-              @click="load"
-            >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
-          </div>
+    <div class="space-y-4 md:space-y-6">
+      <!-- Filters that change what is counted. The measure switch lives on the table itself. -->
+      <div class="flex flex-wrap items-center gap-x-5 gap-y-3" data-testid="account-health-controls">
+        <div v-if="showExcludeControl" class="flex items-center gap-2">
+          <Toggle
+            :model-value="excludeEffective"
+            :class="!internalAvailable ? 'pointer-events-none opacity-50' : ''"
+            :aria-disabled="!internalAvailable"
+            :aria-label="excludeLabel"
+            data-testid="account-health-exclude-toggle"
+            @update:model-value="setExclude"
+          />
+          <span class="text-sm text-gray-700 dark:text-gray-200">{{ excludeLabel }}</span>
+          <HelpTooltip :content="excludeHint" width-class="w-72" />
+          <button
+            v-if="!isOwner"
+            type="button"
+            class="text-sm font-medium text-primary-700 hover:text-primary-800 focus:outline-none focus-visible:underline dark:text-primary-300"
+            data-testid="account-health-edit-internal"
+            @click="internalDialogOpen = true"
+          >
+            {{ internalAvailable ? t('admin.accountHealth.exclude.editUsers') : t('admin.accountHealth.exclude.chooseUsers') }}
+          </button>
         </div>
-      </template>
 
-      <template #table>
-        <DataTable :columns="columns" :data="items" :loading="loading" row-key="id">
-          <template #cell-name="{ row }">
-            <div class="flex min-w-0 flex-col gap-1">
-              <router-link
-                to="/admin/accounts"
-                class="truncate font-medium text-gray-900 hover:text-primary-600 dark:text-white dark:hover:text-primary-400"
-                :title="row.name"
-              >
-                {{ row.name }}
-              </router-link>
-              <PlatformTypeBadge :platform="row.platform" :type="row.type" />
-              <span
-                v-if="showOwnerLabel"
-                class="truncate text-xs text-gray-500 dark:text-gray-400"
-                :title="ownerLabel(row)"
-                :data-testid="`account-health-owner-${row.id}`"
-              >{{ ownerLabel(row) }}</span>
-            </div>
-          </template>
+        <OwnerSelect v-if="!isOwner" v-model="ownerUserId" />
 
-          <template #cell-health="{ row }">
-            <span
-              class="badge"
-              :class="ACCOUNT_HEALTH_BADGE_CLASS[healthOf(row)]"
-              :title="healthTitle(row)"
-              :data-testid="`account-health-badge-${row.id}`"
-              :data-health="healthOf(row)"
+        <label class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+          <span class="whitespace-nowrap">{{ t('admin.accountHealth.health.windowLabel') }}</span>
+          <select v-model="range" class="input w-36 py-1.5" data-testid="account-health-range">
+            <option v-for="option in ACCOUNT_HEALTH_RANGES" :key="option" :value="option">
+              {{ t(`admin.accountHealth.health.range.${option}`) }}
+            </option>
+          </select>
+        </label>
+
+        <button
+          type="button"
+          class="btn btn-secondary ml-auto"
+          :disabled="loading"
+          :title="t('admin.accountHealth.refresh')"
+          :aria-label="t('admin.accountHealth.refresh')"
+          data-testid="account-health-refresh"
+          @click="load"
+        >
+          <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
+        </button>
+      </div>
+
+      <section class="card overflow-hidden" data-testid="account-health-card">
+        <header
+          class="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 border-b border-gray-100 px-4 py-3 dark:border-dark-700"
+        >
+          <div class="min-w-0">
+            <h2 class="text-base font-semibold text-gray-900 dark:text-white">
+              {{ isOwner ? t('admin.accountHealth.headingOwner') : t('admin.accountHealth.headingAdmin') }}
+            </h2>
+            <p v-if="updatedText" class="text-xs text-gray-500 dark:text-gray-400">{{ updatedText }}</p>
+          </div>
+          <div
+            class="tabs grid w-full grid-cols-4 sm:inline-flex sm:w-auto"
+            role="radiogroup"
+            :aria-label="t('admin.accountHealth.measureLabel')"
+          >
+            <button
+              v-for="m in ACCOUNT_HEALTH_MEASURES"
+              :key="m"
+              type="button"
+              role="radio"
+              class="tab whitespace-nowrap px-2 text-center text-xs sm:px-3 sm:text-sm"
+              :class="measure === m ? 'tab-active' : ''"
+              :aria-checked="measure === m"
+              :title="t(`admin.accountHealth.measureHint.${m}`)"
+              :data-testid="`account-health-measure-${m}`"
+              @click="measure = m"
             >
-              {{ t(`admin.accountHealth.status.${healthOf(row)}`) }}
-            </span>
-          </template>
+              {{ t(`admin.accountHealth.measure.${m}`) }}
+            </button>
+          </div>
+        </header>
 
-          <template #cell-requests_ok="{ row }">
-            <span class="text-sm text-gray-900 dark:text-gray-100">{{ formatNumber(row.requests_ok) }}</span>
-          </template>
+        <div v-if="loading && !loaded" class="space-y-3 px-4 py-6" data-testid="account-health-loading" :aria-label="t('admin.accountHealth.loading')">
+          <div v-for="n in 4" :key="n" class="h-10 animate-pulse rounded-md bg-gray-100 dark:bg-dark-700" />
+          <p class="sr-only">{{ t('admin.accountHealth.loading') }}</p>
+        </div>
 
-          <template #cell-error_rate="{ row }">
-            <span
-              class="text-sm"
-              :class="errorRateClass(row)"
-              :title="errorBreakdownTitle(row)"
-              :data-testid="`account-health-error-rate-${row.id}`"
-            >
-              {{ formatPercent(row.error_rate) }}
-              <span class="text-xs text-gray-400 dark:text-gray-500">({{ formatNumber(row.errors_total) }})</span>
-            </span>
-          </template>
+        <div v-else-if="loadError && !items.length" class="px-4 py-10 text-center" data-testid="account-health-error">
+          <p class="font-medium text-gray-900 dark:text-white">{{ t('admin.accountHealth.loadFailed') }}</p>
+          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ loadError }}</p>
+          <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('admin.accountHealth.loadFailedHint') }}</p>
+          <button type="button" class="btn btn-secondary mt-4" @click="load">{{ t('admin.accountHealth.retry') }}</button>
+        </div>
 
-          <template #cell-ttft_p50_ms="{ row }">
-            <span class="whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
-              {{ formatMs(row.ttft_p50_ms) }}
-              <span class="text-gray-400 dark:text-gray-500">/ {{ formatMs(row.ttft_p95_ms) }}</span>
-            </span>
-          </template>
+        <EmptyState
+          v-else-if="!items.length"
+          :title="isOwner ? t('admin.accountHealth.emptyOwnerTitle') : t('admin.accountHealth.emptyAdminTitle')"
+          :description="isOwner ? t('admin.accountHealth.emptyOwnerDescription') : t('admin.accountHealth.emptyAdminDescription')"
+          :action-text="t('admin.accountHealth.goToAccounts')"
+          action-to="/admin/accounts"
+          :action-icon="false"
+        />
 
-          <template #cell-duration_p50_ms="{ row }">
-            <span class="whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">{{ formatMs(row.duration_p50_ms) }}</span>
-          </template>
+        <template v-else>
+          <AccountHealthMatrix
+            :items="items"
+            :measure="measure"
+            :range="range"
+            :range-label="t(`admin.accountHealth.health.range.${range}`)"
+            :is-owner="isOwner"
+            :group-by-owner="groupByOwner"
+            :show-owner-label="!isOwner && ownerUserId === null && !groupByOwner"
+            :spans="spans"
+            :excluded="excluded"
+            :excluded-label="isOwner ? t('admin.accountHealth.exclude.excludedRowOwner') : t('admin.accountHealth.exclude.excludedRowAdmin')"
+            :loading="loading"
+          />
+          <footer class="space-y-1 border-t border-gray-100 px-4 py-3 text-xs text-gray-500 dark:border-dark-700 dark:text-gray-400">
+            <p>{{ t('admin.accountHealth.windowsCaption', { timezone: timezone }) }}</p>
+            <p v-if="excluded" data-testid="account-health-reconcile-note">{{ t('admin.accountHealth.exclude.reconcileNote') }}</p>
+          </footer>
+        </template>
+      </section>
 
-          <template #cell-tokens_in="{ row }">
-            <span
-              class="whitespace-nowrap text-sm text-gray-900 dark:text-gray-100"
-              :title="t('admin.accountHealth.tokensTitle', {
-                input: formatNumberLocaleString(row.tokens_in),
-                output: formatNumberLocaleString(row.tokens_out),
-                cache: formatNumberLocaleString(row.tokens_cache)
-              })"
-            >
-              {{ formatCompactNumber(row.tokens_in) }}
-              <span class="text-gray-400 dark:text-gray-500">/ {{ formatCompactNumber(row.tokens_out) }}</span>
-            </span>
-          </template>
+      <OwnerEarningsCard v-if="isOwner" />
+      <OwnerSettlementPanel v-else :owner-user-id="ownerUserId" />
+    </div>
 
-          <template #cell-cost="{ row }">
-            <span class="whitespace-nowrap text-sm text-gray-900 dark:text-gray-100" :data-testid="`account-health-billed-${row.id}`">
-              {{ formatPreciseUSD(row.cost) }}
-            </span>
-          </template>
-
-          <template #cell-official_cost="{ row }">
-            <span class="whitespace-nowrap text-sm text-gray-900 dark:text-gray-100" :data-testid="`account-health-official-${row.id}`">
-              {{ formatPreciseUSD(row.official_cost) }}
-            </span>
-          </template>
-
-          <template #cell-earnings="{ row }">
-            <span class="whitespace-nowrap text-sm font-medium text-gray-900 dark:text-gray-100" :data-testid="`account-health-earnings-${row.id}`">
-              {{ formatPreciseUSD(row.earnings) }}
-            </span>
-          </template>
-
-          <template #cell-last_success_at="{ row }">
-            <span class="whitespace-nowrap text-sm text-gray-600 dark:text-gray-300" :title="formatDateTime(row.last_success_at)">
-              {{ row.last_success_at ? formatRelativeTime(row.last_success_at) : '-' }}
-            </span>
-          </template>
-
-          <template #cell-last_error_at="{ row }">
-            <div v-if="row.last_error_at" class="flex flex-col text-sm" :title="formatDateTime(row.last_error_at)">
-              <span class="whitespace-nowrap text-gray-600 dark:text-gray-300">{{ formatRelativeTime(row.last_error_at) }}</span>
-              <span v-if="row.last_error_category" class="whitespace-nowrap text-xs text-gray-400 dark:text-gray-500">
-                {{ t(`admin.accountHealth.errorCategory.${row.last_error_category}`) }}
-                <template v-if="row.last_error_status">· {{ row.last_error_status }}</template>
-              </span>
-            </div>
-            <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
-          </template>
-
-          <template #empty>
-            <EmptyState
-              :title="t('admin.accountHealth.emptyTitle')"
-              :description="t('admin.accountHealth.emptyDescription')"
-            />
-          </template>
-        </DataTable>
-      </template>
-    </TablePageLayout>
-
-    <OwnerSettlementPanel v-if="!isOwner" class="mt-6" :owner-user-id="ownerUserId" />
+    <AccountHealthInternalUsersDialog
+      v-if="!isOwner"
+      :show="internalDialogOpen"
+      @close="internalDialogOpen = false"
+      @saved="onInternalSaved"
+    />
   </AppLayout>
 </template>
 
@@ -173,163 +144,124 @@ import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { adminAPI } from '@/api/admin'
 import {
-  ACCOUNT_HEALTH_ERROR_CATEGORIES,
   ACCOUNT_HEALTH_RANGES,
+  type AccountHealthInternalUsers,
   type AccountHealthItem,
-  type AccountHealthRange
+  type AccountHealthRange,
+  type AccountHealthWindows,
+  type AccountHealthWindowSpan
 } from '@/api/admin/accountHealth'
-import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import TablePageLayout from '@/components/layout/TablePageLayout.vue'
-import DataTable from '@/components/common/DataTable.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import PlatformTypeBadge from '@/components/common/PlatformTypeBadge.vue'
+import HelpTooltip from '@/components/common/HelpTooltip.vue'
+import Toggle from '@/components/common/Toggle.vue'
 import Icon from '@/components/icons/Icon.vue'
-import AccountHealthTotals from '@/components/admin/account/AccountHealthTotals.vue'
+import AccountHealthMatrix from '@/components/admin/account/AccountHealthMatrix.vue'
+import AccountHealthInternalUsersDialog from '@/components/admin/account/AccountHealthInternalUsersDialog.vue'
 import OwnerEarningsCard from '@/components/admin/finance/OwnerEarningsCard.vue'
 import OwnerSettlementPanel from '@/components/admin/finance/OwnerSettlementPanel.vue'
 import OwnerSelect from '@/components/admin/finance/OwnerSelect.vue'
-import {
-  formatCompactNumber,
-  formatDateTime,
-  formatNumber,
-  formatNumberLocaleString,
-  formatRelativeTime
-} from '@/utils/format'
-import { formatPreciseUSD } from '@/utils/preciseMoney'
-import {
-  ACCOUNT_HEALTH_BADGE_CLASS,
-  ACCOUNT_HEALTH_THRESHOLDS,
-  deriveAccountHealth,
-  type AccountHealthStatus
-} from './accountHealthStatus'
+import { formatTime } from '@/utils/format'
+import { ACCOUNT_HEALTH_MEASURES, isEmptyExcluded, type AccountHealthMeasure } from './accountHealthFormat'
 
 const { t } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
-// Owners get their own earnings card; only admins can filter by owner.
+// Owners see only their accounts (enforced by the backend) and their own earnings.
 const isOwner = computed(() => authStore.isOwner)
 
 const range = ref<AccountHealthRange>('24h')
+const measure = ref<AccountHealthMeasure>('official_cost')
 const ownerUserId = ref<number | null>(null)
+// Internal usage is left out by default; the backend ignores it while no list is set.
+const excludeInternal = ref(true)
+const internalAvailable = ref(false)
+const internalCount = ref(0)
+const internalDialogOpen = ref(false)
+
 const items = ref<AccountHealthItem[]>([])
+const spans = ref<AccountHealthWindowSpan[]>([])
+const excluded = ref<Partial<AccountHealthWindows> | null>(null)
+const timezone = ref('')
+const endTime = ref('')
 const loading = ref(false)
-const windowStart = ref('')
-const windowEnd = ref('')
-// Ignore responses from superseded requests when the range is switched quickly.
+const loaded = ref(false)
+const loadError = ref('')
+// Ignore responses from superseded requests when filters change quickly.
 let requestSeq = 0
 
-const columns = computed<Column[]>(() => [
-  { key: 'name', label: t('admin.accountHealth.columns.account'), sortable: true },
-  { key: 'health', label: t('admin.accountHealth.columns.health') },
-  { key: 'requests_ok', label: t('admin.accountHealth.columns.requests'), sortable: true },
-  { key: 'error_rate', label: t('admin.accountHealth.columns.errorRate'), sortable: true },
-  { key: 'ttft_p50_ms', label: t('admin.accountHealth.columns.ttft'), sortable: true },
-  { key: 'duration_p50_ms', label: t('admin.accountHealth.columns.duration'), sortable: true },
-  { key: 'tokens_in', label: t('admin.accountHealth.columns.tokens'), sortable: true },
-  // Billed-to-users (actual_cost) is admin-only; owners get official price + payable.
-  ...(isOwner.value ? [] : [{ key: 'cost', label: t('admin.accountHealth.columns.billed'), sortable: true }]),
-  { key: 'official_cost', label: t('admin.accountHealth.columns.officialCost'), sortable: true },
-  { key: 'earnings', label: t('admin.accountHealth.columns.earnings'), sortable: true },
-  { key: 'last_success_at', label: t('admin.accountHealth.columns.lastSuccess'), sortable: true },
-  { key: 'last_error_at', label: t('admin.accountHealth.columns.lastError'), sortable: true }
-])
-
-// With no owner filter, rows from many owners mix, so label each with its owner.
-const showOwnerLabel = computed(() => !isOwner.value && ownerUserId.value === null)
-
-function ownerLabel(row: AccountHealthItem): string {
-  if (row.owner_user_id === null || row.owner_user_id === undefined) return t('admin.accountHealth.unowned')
-  const email = row.owner_email || `#${row.owner_user_id}`
-  return row.owner_username ? `${email} (${row.owner_username})` : email
-}
-
-const windowText = computed(() => {
-  if (!windowStart.value || !windowEnd.value) return ''
-  return `${formatDateTime(windowStart.value)} - ${formatDateTime(windowEnd.value)}`
+const groupByOwner = computed(() => !isOwner.value && ownerUserId.value === null && items.value.some((i) => i.owner_user_id))
+const excludeEffective = computed(() => excludeInternal.value && internalAvailable.value)
+// Owners only see the switch when it can do something; admins always see it so they can set up the list.
+const showExcludeControl = computed(() => !isOwner.value || internalAvailable.value)
+const excludeLabel = computed(() =>
+  isOwner.value ? t('admin.accountHealth.exclude.labelOwner') : t('admin.accountHealth.exclude.labelAdmin')
+)
+const excludeHint = computed(() => {
+  if (isOwner.value) return t('admin.accountHealth.exclude.hintOwner')
+  if (!internalAvailable.value) return t('admin.accountHealth.exclude.noneAdmin')
+  return t('admin.accountHealth.exclude.hintAdmin', { n: internalCount.value })
 })
+const updatedText = computed(() => (endTime.value ? t('admin.accountHealth.updatedAt', { time: formatTime(endTime.value) }) : ''))
 
 async function load() {
   const seq = ++requestSeq
   loading.value = true
   try {
-    const res =
-      ownerUserId.value === null
-        ? await adminAPI.accountHealth.getAccountHealth(range.value)
-        : await adminAPI.accountHealth.getAccountHealth(range.value, ownerUserId.value)
+    const res = await adminAPI.accountHealth.getAccountHealth({
+      range: range.value,
+      ownerUserId: isOwner.value ? null : ownerUserId.value,
+      excludeInternal: excludeInternal.value,
+      windows: true
+    })
     if (seq !== requestSeq) return
     items.value = res?.items ?? []
-    windowStart.value = res?.start_time ?? ''
-    windowEnd.value = res?.end_time ?? ''
+    spans.value = res?.windows ?? []
+    // Nothing left out in any window: skip the "+$0" row instead of showing noise.
+    excluded.value = res?.internal_usage?.excluded && !isEmptyExcluded(res.excluded) ? (res.excluded ?? null) : null
+    internalAvailable.value = !!res?.internal_usage?.available
+    timezone.value = res?.timezone ?? ''
+    endTime.value = res?.end_time ?? ''
+    loadError.value = ''
+    loaded.value = true
   } catch (err: any) {
     if (seq !== requestSeq) return
-    appStore.showError(err?.message || t('admin.accountHealth.loadFailed'))
+    loadError.value = err?.message || ''
+    loaded.value = true
+    // The inline error explains a failed first load; the toast covers a failed refresh.
+    if (items.value.length) appStore.showError(err?.message || t('admin.accountHealth.loadFailed'))
   } finally {
     if (seq === requestSeq) loading.value = false
   }
 }
 
-function setRange(next: AccountHealthRange) {
-  if (range.value === next) return
-  range.value = next
+function setExclude(value: boolean) {
+  if (!internalAvailable.value) return
+  excludeInternal.value = value
+}
+
+async function loadInternalCount() {
+  if (isOwner.value) return
+  try {
+    const res = await adminAPI.accountHealth.getInternalUsers()
+    internalCount.value = res?.user_ids?.length ?? 0
+    // Keeps the switch right even when the usage request failed.
+    if (internalCount.value > 0) internalAvailable.value = true
+  } catch {
+    // The count only fills in the tooltip; the toggle still works without it.
+  }
+}
+
+function onInternalSaved(saved: AccountHealthInternalUsers) {
+  internalCount.value = saved.user_ids.length
+  internalDialogOpen.value = false
   load()
 }
 
-function healthOf(row: AccountHealthItem): AccountHealthStatus {
-  return deriveAccountHealth(row)
-}
+watch([range, ownerUserId, excludeInternal], load)
 
-function healthTitle(row: AccountHealthItem): string {
-  const lines = [t(`admin.accountHealth.statusHint.${healthOf(row)}`)]
-  if (row.rate_limited && row.rate_limit_reset_at) {
-    lines.push(t('admin.accountHealth.rateLimitedUntil', { time: formatDateTime(row.rate_limit_reset_at) }))
-  }
-  if (row.overloaded && row.overload_until) {
-    lines.push(t('admin.accountHealth.overloadedUntil', { time: formatDateTime(row.overload_until) }))
-  }
-  if (row.temp_unschedulable && row.temp_unschedulable_until) {
-    lines.push(t('admin.accountHealth.tempUnschedulableUntil', { time: formatDateTime(row.temp_unschedulable_until) }))
-  }
-  if (row.error_message) {
-    lines.push(`${t('admin.accountHealth.accountError')}: ${row.error_message}`)
-  }
-  return lines.join('\n')
-}
-
-function errorBreakdownTitle(row: AccountHealthItem): string {
-  const lines = [
-    t('admin.accountHealth.errorBreakdown', {
-      errors: formatNumberLocaleString(row.errors_total),
-      total: formatNumberLocaleString(row.requests_ok + row.errors_total)
-    })
-  ]
-  for (const category of ACCOUNT_HEALTH_ERROR_CATEGORIES) {
-    const count = row.errors?.[category] ?? 0
-    if (count > 0) lines.push(`${t(`admin.accountHealth.errorCategory.${category}`)}: ${formatNumberLocaleString(count)}`)
-  }
-  return lines.join('\n')
-}
-
-function errorRateClass(row: AccountHealthItem): string {
-  const sample = row.requests_ok + row.errors_total
-  if (sample < ACCOUNT_HEALTH_THRESHOLDS.MIN_SAMPLE) return 'text-gray-900 dark:text-gray-100'
-  if (row.error_rate >= ACCOUNT_HEALTH_THRESHOLDS.FAILING_ERROR_RATE) return 'font-medium text-red-600 dark:text-red-400'
-  if (row.error_rate >= ACCOUNT_HEALTH_THRESHOLDS.DEGRADED_ERROR_RATE) return 'font-medium text-amber-600 dark:text-amber-400'
-  return 'text-gray-900 dark:text-gray-100'
-}
-
-function formatPercent(rate: number): string {
-  const pct = (rate || 0) * 100
-  return `${pct >= 10 || pct === 0 ? pct.toFixed(0) : pct.toFixed(1)}%`
-}
-
-function formatMs(ms: number | null): string {
-  if (ms === null || ms === undefined) return '-'
-  if (ms >= 1000) return `${(ms / 1000).toFixed(ms >= 10000 ? 0 : 1)}s`
-  return `${Math.round(ms)}ms`
-}
-
-watch(ownerUserId, load)
-
-onMounted(load)
+onMounted(() => {
+  load()
+  loadInternalCount()
+})
 </script>

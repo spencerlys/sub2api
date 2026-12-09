@@ -128,7 +128,10 @@ export type {
   AccountHealthRange,
   AccountHealthItem,
   AccountHealthResponse,
-  AccountHealthErrorCategory
+  AccountHealthErrorCategory,
+  AccountHealthWindow,
+  AccountHealthWindowKey,
+  AccountHealthInternalUsers
 } from './accountHealth'
 export type {
   FinanceConsumption,

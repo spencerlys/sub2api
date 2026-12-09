@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { ACCOUNT_HEALTH_THRESHOLDS, deriveAccountHealth } from '../accountHealthStatus'
+import { ACCOUNT_HEALTH_THRESHOLDS, deriveAccountHealth, deriveAccountHealthReason } from '../accountHealthStatus'
 
 type Input = Parameters<typeof deriveAccountHealth>[0]
 
@@ -73,5 +73,43 @@ describe('deriveAccountHealth', () => {
     expect(deriveAccountHealth(item({ overloaded: true }))).toBe('rate_limited')
     expect(deriveAccountHealth(item({ temp_unschedulable: true, ...traffic(0, 0) }))).toBe('rate_limited')
     expect(deriveAccountHealth(item({ rate_limited: true, ...traffic(10, 90) }))).toBe('rate_limited')
+  })
+})
+
+describe('deriveAccountHealthReason', () => {
+  const reasonInput = (overrides: Partial<Parameters<typeof deriveAccountHealthReason>[0]> = {}) => ({
+    ...item(),
+    error_message: '',
+    rate_limit_reset_at: null,
+    overload_until: null,
+    temp_unschedulable_until: null,
+    ...overrides
+  })
+
+  it('gives the upstream error message first', () => {
+    expect(deriveAccountHealthReason(reasonInput({ status: 'error', error_message: 'token revoked', schedulable: false }))).toEqual({
+      kind: 'error',
+      message: 'token revoked'
+    })
+  })
+
+  it('says whether a paused account is inactive or only unscheduled', () => {
+    expect(deriveAccountHealthReason(reasonInput({ status: 'inactive' }))).toEqual({ kind: 'paused', inactive: true })
+    expect(deriveAccountHealthReason(reasonInput({ schedulable: false }))).toEqual({ kind: 'paused', inactive: false })
+  })
+
+  it('names the cooldown and when it ends', () => {
+    expect(deriveAccountHealthReason(reasonInput({ rate_limited: true, rate_limit_reset_at: 'a' }))).toEqual({ kind: 'rate_limit', until: 'a' })
+    expect(deriveAccountHealthReason(reasonInput({ overloaded: true, overload_until: 'b' }))).toEqual({ kind: 'overload', until: 'b' })
+    expect(deriveAccountHealthReason(reasonInput({ temp_unschedulable: true, temp_unschedulable_until: 'c' }))).toEqual({
+      kind: 'cooldown',
+      until: 'c'
+    })
+  })
+
+  it('reports the error rate when degraded or failing, and nothing when healthy', () => {
+    expect(deriveAccountHealthReason(reasonInput(traffic(90, 10)))).toEqual({ kind: 'error_rate', rate: 0.1 })
+    expect(deriveAccountHealthReason(reasonInput(traffic(0, 0)))).toEqual({ kind: 'no_traffic' })
+    expect(deriveAccountHealthReason(reasonInput(traffic(100, 0)))).toEqual({ kind: 'none' })
   })
 })

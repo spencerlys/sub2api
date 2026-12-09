@@ -55,11 +55,62 @@ export function deriveAccountHealth(item: HealthInput): AccountHealthStatus {
   return 'healthy'
 }
 
-export const ACCOUNT_HEALTH_BADGE_CLASS: Record<AccountHealthStatus, string> = {
-  healthy: 'badge-success',
-  degraded: 'badge-warning',
-  failing: 'badge-danger',
-  rate_limited: 'badge-warning',
-  disabled: 'badge-gray',
-  idle: 'badge-gray'
+/** Colour family of a status, shared by the dot and the label. */
+export type AccountHealthTone = 'ok' | 'warn' | 'bad' | 'muted'
+
+export const ACCOUNT_HEALTH_TONE: Record<AccountHealthStatus, AccountHealthTone> = {
+  healthy: 'ok',
+  degraded: 'warn',
+  failing: 'bad',
+  rate_limited: 'warn',
+  disabled: 'muted',
+  idle: 'muted'
+}
+
+export const ACCOUNT_HEALTH_TONE_DOT: Record<AccountHealthTone, string> = {
+  ok: 'bg-emerald-500',
+  warn: 'bg-amber-500',
+  bad: 'bg-red-500',
+  muted: 'bg-gray-400 dark:bg-gray-500'
+}
+
+export const ACCOUNT_HEALTH_TONE_TEXT: Record<AccountHealthTone, string> = {
+  ok: 'text-emerald-700 dark:text-emerald-400',
+  warn: 'text-amber-700 dark:text-amber-400',
+  bad: 'text-red-700 dark:text-red-400',
+  muted: 'text-gray-500 dark:text-gray-400'
+}
+
+/**
+ * Why an account is in its current state, most specific first:
+ *   error      the account carries an upstream error (status "error")
+ *   paused     status is not active / scheduling is off
+ *   rate_limit / overload / cooldown  a live cooldown, with the time it ends
+ *   error_rate high error rate in the detail window
+ *   no_traffic nothing in the detail window
+ *   none       healthy, nothing to explain
+ */
+export type AccountHealthReason =
+  | { kind: 'error'; message: string }
+  | { kind: 'paused'; inactive: boolean }
+  | { kind: 'rate_limit' | 'overload' | 'cooldown'; until: string | null }
+  | { kind: 'error_rate'; rate: number }
+  | { kind: 'no_traffic' }
+  | { kind: 'none' }
+
+type ReasonInput = HealthInput &
+  Pick<AccountHealthItem, 'error_message' | 'rate_limit_reset_at' | 'overload_until' | 'temp_unschedulable_until'>
+
+export function deriveAccountHealthReason(item: ReasonInput): AccountHealthReason {
+  const health = deriveAccountHealth(item)
+  if (item.status === 'error') return { kind: 'error', message: item.error_message || '' }
+  if (health === 'disabled') return { kind: 'paused', inactive: item.status !== 'active' }
+  if (health === 'rate_limited') {
+    if (item.rate_limited) return { kind: 'rate_limit', until: item.rate_limit_reset_at }
+    if (item.overloaded) return { kind: 'overload', until: item.overload_until }
+    return { kind: 'cooldown', until: item.temp_unschedulable_until }
+  }
+  if (health === 'failing' || health === 'degraded') return { kind: 'error_rate', rate: item.error_rate || 0 }
+  if (health === 'idle') return { kind: 'no_traffic' }
+  return { kind: 'none' }
 }
