@@ -137,7 +137,8 @@ func TestClaudePlanReadingFromAccount(t *testing.T) {
 			Extra: map[string]any{
 				"session_window_utilization":    0.4,
 				PassiveUsage5hSampledAtExtraKey: at.Format(time.RFC3339),
-				// The shared sample time moves on weekly-only readings and must not be used.
+				// The shared sample time moves on weekly-only readings and must not be
+				// used while the 5h one exists.
 				"passive_usage_sampled_at": end.Format(time.RFC3339),
 			},
 		}
@@ -160,7 +161,14 @@ func TestClaudePlanReadingFromAccount(t *testing.T) {
 		"no window":           func(a *Account) { a.SessionWindowEnd = nil },
 		"cleared utilisation": func(a *Account) { a.Extra["session_window_utilization"] = nil },
 		"low utilisation":     func(a *Account) { a.Extra["session_window_utilization"] = 0.05 },
-		"no 5h sample time":   func(a *Account) { delete(a.Extra, PassiveUsage5hSampledAtExtraKey) },
+		"no sample time at all": func(a *Account) {
+			delete(a.Extra, PassiveUsage5hSampledAtExtraKey)
+			delete(a.Extra, "passive_usage_sampled_at")
+		},
+		"undated reading, shared time before the window": func(a *Account) {
+			delete(a.Extra, PassiveUsage5hSampledAtExtraKey)
+			a.Extra["passive_usage_sampled_at"] = end.Add(-6 * time.Hour).Format(time.RFC3339)
+		},
 		"reading from the previous window": func(a *Account) {
 			a.Extra[PassiveUsage5hSampledAtExtraKey] = end.Add(-6 * time.Hour).Format(time.RFC3339)
 		},
@@ -171,6 +179,27 @@ func TestClaudePlanReadingFromAccount(t *testing.T) {
 		_, ok := claudePlanReadingFromAccount(account(mutate))
 		require.False(t, ok, name)
 	}
+}
+
+// Readings taken before the 5h timestamp existed are dated by the shared sample
+// time, at most the window's end.
+func TestClaudePlanReadingFromAccount_UndatedReadingUsesSharedSampleTime(t *testing.T) {
+	end := time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC)
+	account := func(sharedAt time.Time) *Account {
+		return &Account{
+			ID: 1, Platform: PlatformAnthropic, Type: AccountTypeOAuth, SessionWindowEnd: &end,
+			Extra: map[string]any{"session_window_utilization": 0.4, "passive_usage_sampled_at": sharedAt.Format(time.RFC3339)},
+		}
+	}
+
+	inWindow := end.Add(-2 * time.Hour)
+	reading, ok := claudePlanReadingFromAccount(account(inWindow))
+	require.True(t, ok)
+	require.Equal(t, ClaudePlanSample{Utilization: 0.4, WindowStart: end.Add(-5 * time.Hour), MeasuredAt: inWindow}, reading)
+
+	reading, ok = claudePlanReadingFromAccount(account(end.Add(3 * time.Hour)))
+	require.True(t, ok)
+	require.Equal(t, end, reading.MeasuredAt, "a later weekly-only sample must not reach past the window")
 }
 
 func TestKeepStoredClaudePlanEstimate(t *testing.T) {

@@ -190,12 +190,22 @@ func claudePlanReadingFromAccount(account *Account) (ClaudePlanSample, bool) {
 		return ClaudePlanSample{}, false
 	}
 	utilization := parseExtraFloat64(account.Extra["session_window_utilization"])
+	end := *account.SessionWindowEnd
+	start := end.Add(-claudeSessionWindowLength)
 	measuredAt := parseExtraTime(account.Extra[PassiveUsage5hSampledAtExtraKey])
+	if measuredAt.IsZero() {
+		// A reading taken before the 5h timestamp existed carries only the shared
+		// one, which may be later than the reading. Counting cost up to it (at most
+		// to the window's end) can only add cost, so such a reading never
+		// understates the plan; the next dated reading with more cost replaces it.
+		measuredAt = parseExtraTime(account.Extra["passive_usage_sampled_at"])
+		if measuredAt.After(end) {
+			measuredAt = end
+		}
+	}
 	if utilization < claudePlanEstimateMinUtilization || measuredAt.IsZero() {
 		return ClaudePlanSample{}, false
 	}
-	end := *account.SessionWindowEnd
-	start := end.Add(-claudeSessionWindowLength)
 	if measuredAt.Before(start) || measuredAt.After(end) {
 		return ClaudePlanSample{}, false
 	}
