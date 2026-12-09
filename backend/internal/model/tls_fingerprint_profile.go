@@ -32,6 +32,13 @@ func (p *TLSFingerprintProfile) Validate() error {
 	if p.Name == "" {
 		return &ValidationError{Field: "name", Message: "name is required"}
 	}
+	// Fingerprinted connections are driven by net/http over a uTLS conn, which can
+	// only speak HTTP/1.1: if the server picked h2 every request would fail.
+	for _, proto := range p.ALPNProtocols {
+		if proto != "http/1.1" {
+			return &ValidationError{Field: "alpn_protocols", Message: "only \"http/1.1\" is supported for fingerprinted connections (h2 cannot be used)"}
+		}
+	}
 	return nil
 }
 

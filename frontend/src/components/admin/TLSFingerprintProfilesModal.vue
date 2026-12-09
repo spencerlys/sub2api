@@ -294,7 +294,7 @@
             v-model="fieldInputs.alpn_protocols"
             rows="2"
             class="input font-mono text-xs"
-            :placeholder="'h2, http/1.1'"
+            :placeholder="'http/1.1'"
           />
         </div>
       </form>

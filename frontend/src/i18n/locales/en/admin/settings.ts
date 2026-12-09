@@ -1492,7 +1492,7 @@ export default {
         pointFormats: 'Point Formats',
         signatureAlgorithms: 'Signature Algorithms',
         alpnProtocols: 'ALPN Protocols',
-        alpnProtocolsHint: 'Comma-separated, e.g. h2, http/1.1',
+        alpnProtocolsHint: 'Comma-separated; fingerprinted connections only support http/1.1 (h2 is rejected)',
         supportedVersions: 'Supported TLS Versions',
         keyShareGroups: 'Key Share Groups',
         pskModes: 'PSK Modes',

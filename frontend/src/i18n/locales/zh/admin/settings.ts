@@ -1486,7 +1486,7 @@ export default {
         pointFormats: '点格式',
         signatureAlgorithms: '签名算法',
         alpnProtocols: 'ALPN 协议',
-        alpnProtocolsHint: '逗号分隔，例如 h2, http/1.1',
+        alpnProtocolsHint: '逗号分隔；指纹连接仅支持 http/1.1（不可包含 h2）',
         supportedVersions: '支持的 TLS 版本',
         keyShareGroups: '密钥共享组',
         pskModes: 'PSK 模式',
