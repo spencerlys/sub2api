@@ -269,7 +269,7 @@ func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, acco
 	}
 	proxyInfo := "direct"
 	if proxyURL != "" {
-		proxyInfo = proxyURL
+		proxyInfo = proxyurl.Redact(proxyURL)
 	}
 	slog.Debug("tls_fingerprint_enabled", "account_id", accountID, "target", targetHost, "proxy", proxyInfo, "profile", profile.Name)
 
@@ -595,7 +595,7 @@ func (s *httpUpstreamService) getClientEntryWithTLS(proxyURL string, accountID i
 			atomic.AddInt64(&entry.inFlight, 1)
 		}
 		s.mu.RUnlock()
-		slog.Debug("tls_fingerprint_reusing_client", "account_id", accountID, "cache_key", cacheKey)
+		slog.Debug("tls_fingerprint_reusing_client", "account_id", accountID, "cache_key", redactCacheKeyForLog(cacheKey, proxyKey))
 		return entry, nil
 	}
 	s.mu.RUnlock()
@@ -609,12 +609,12 @@ func (s *httpUpstreamService) getClientEntryWithTLS(proxyURL string, accountID i
 				atomic.AddInt64(&entry.inFlight, 1)
 			}
 			s.mu.Unlock()
-			slog.Debug("tls_fingerprint_reusing_client", "account_id", accountID, "cache_key", cacheKey)
+			slog.Debug("tls_fingerprint_reusing_client", "account_id", accountID, "cache_key", redactCacheKeyForLog(cacheKey, proxyKey))
 			return entry, nil
 		}
 		slog.Debug("tls_fingerprint_evicting_stale_client",
 			"account_id", accountID,
-			"cache_key", cacheKey,
+			"cache_key", redactCacheKeyForLog(cacheKey, proxyKey),
 			"proxy_changed", entry.proxyKey != proxyKey,
 			"pool_changed", entry.poolKey != poolKey)
 		s.removeClientLocked(cacheKey, entry)
@@ -632,7 +632,7 @@ func (s *httpUpstreamService) getClientEntryWithTLS(proxyURL string, accountID i
 	}
 
 	// 创建带 TLS 指纹的 Transport
-	slog.Debug("tls_fingerprint_creating_new_client", "account_id", accountID, "cache_key", cacheKey, "proxy", proxyKey)
+	slog.Debug("tls_fingerprint_creating_new_client", "account_id", accountID, "cache_key", redactCacheKeyForLog(cacheKey, proxyKey), "proxy", redactProxyKeyForLog(proxyKey))
 	transport, err := buildUpstreamTransportWithTLSFingerprint(settings, parsedProxy, profile)
 	if err != nil {
 		s.mu.Unlock()
@@ -1052,6 +1052,26 @@ func buildCacheKey(isolation, proxyKey string, accountID int64, protocolMode str
 	return base
 }
 
+// redactProxyKeyForLog returns a proxy key (normalizeProxyURL output) without its
+// userinfo, for logging. The key itself keeps the credentials so that proxies
+// that differ only in their user stay apart in the cache.
+func redactProxyKeyForLog(proxyKey string) string {
+	if proxyKey == "" || proxyKey == directProxyKey {
+		return proxyKey
+	}
+	return proxyurl.Redact(proxyKey)
+}
+
+// redactCacheKeyForLog returns a cache key built by buildCacheKey with the proxy
+// part redacted, for logging.
+func redactCacheKeyForLog(cacheKey, proxyKey string) string {
+	redacted := redactProxyKeyForLog(proxyKey)
+	if redacted == proxyKey {
+		return cacheKey
+	}
+	return strings.ReplaceAll(cacheKey, proxyKey, redacted)
+}
+
 func (s *httpUpstreamService) resolveOpenAIHTTP2Settings() openAIHTTP2Settings {
 	settings := openAIHTTP2Settings{
 		enabled:                   false,
@@ -1207,7 +1227,7 @@ func (s *httpUpstreamService) recordOpenAIHTTP2Failure(profile service.HTTPUpstr
 	activated, until := state.recordFailure(time.Now(), settings.fallbackErrorThreshold, settings.fallbackWindow, settings.fallbackTTL)
 	if activated {
 		slog.Warn("openai_http2_proxy_fallback_activated",
-			"proxy", proxyKey,
+			"proxy", redactProxyKeyForLog(proxyKey),
 			"fallback_until", until.Format(time.RFC3339))
 	}
 }

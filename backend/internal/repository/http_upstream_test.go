@@ -144,6 +144,27 @@ func TestHTTPUpstreamAcquireClientWithTLSIsolatesDistinctProfilesAndEvictsOnChan
 	require.NotSame(t, accEntryA.client, accEntryB.client, "switching TLS profile on the same account must not reuse old client")
 }
 
+func TestHTTPUpstreamLogRedactsProxyCredentials(t *testing.T) {
+	proxyKey, _, err := normalizeProxyURL("http://alice:s3cret@Proxy.Example.com:8080")
+	require.NoError(t, err)
+	require.Contains(t, proxyKey, "s3cret", "the cache key keeps credentials so proxies that differ by user stay apart")
+
+	require.Equal(t, "http://xxxxx@proxy.example.com:8080", redactProxyKeyForLog(proxyKey))
+	require.Equal(t, directProxyKey, redactProxyKeyForLog(directProxyKey))
+
+	for _, isolation := range []string{config.ConnectionPoolIsolationProxy, config.ConnectionPoolIsolationAccountProxy, config.ConnectionPoolIsolationAccount} {
+		cacheKey := "tls:fp:" + buildCacheKey(isolation, proxyKey, 7, upstreamProtocolModeDefault)
+		logged := redactCacheKeyForLog(cacheKey, proxyKey)
+		require.NotContains(t, logged, "alice", isolation)
+		require.NotContains(t, logged, "s3cret", isolation)
+		if isolation != config.ConnectionPoolIsolationAccount {
+			require.Contains(t, logged, "http://xxxxx@proxy.example.com:8080", isolation)
+		}
+	}
+	directKey := buildCacheKey(config.ConnectionPoolIsolationProxy, directProxyKey, 7, upstreamProtocolModeDefault)
+	require.Equal(t, directKey, redactCacheKeyForLog(directKey, directProxyKey))
+}
+
 // The two built-in ClientHellos (default for most accounts, Claude Code 2.1.337
 // for accounts on gateway.tls_fingerprint.next_account_ids) must never share a
 // cached client or connection pool, even on a shared proxy; accounts on the same
