@@ -4,7 +4,7 @@ export default {
     description: 'Admin-only workbench to apply or fine-tune scheduling & anti-ban presets. Each provider (Anthropic, Antigravity, OpenAI, Gemini, Grok, other APIs) has its own presets and saved values',
     adminOnlyBadge: 'Admin Only',
     presetSectionTitle: '1. Select or Fine-Tune Tier Template',
-    presetSectionHint: 'Pick a provider, then click a preset card to load its parameters. Edits and resets only affect the selected provider; save to keep them in this browser.',
+    presetSectionHint: 'Pick a provider, then click a preset card to load its parameters. Edits and resets only affect the selected provider; save to keep them in this browser (only values that differ from the defaults are stored).',
     saveCustomTemplate: 'Save Preset Template',
     resetDefaults: 'Reset Recommended Defaults',
     templateSaved: 'Preset template saved',
@@ -12,6 +12,14 @@ export default {
     applyToSelected: 'Apply "{preset}" to Selected ({count})',
     applying: 'Applying...',
     appliedSuccess: 'Applied "{preset}" to {count} account(s)',
+    appliedWithSkipped: 'Applied "{preset}" to {count} account(s); skipped {skipped} whose type does not fit this preset',
+    noCompatibleAccounts: 'None of the selected accounts fit this preset (subscription tiers are for OAuth / setup-token logins, Tier-2 is for API keys and Bedrock)',
+    confirmTitle: 'Apply "{preset}"?',
+    confirmMessage: '{count} account(s) will be updated. Groups, proxy, model mapping, credentials and other extra settings are kept.',
+    confirmButton: 'Apply',
+    noChanges: 'already matches',
+    alsoWrites: 'Anthropic OAuth / setup-token accounts also get: session idle timeout, RPM sticky buffer, 5h sticky reserve, session-ID masking on, RPM strategy "tiered".',
+    skippedIncompatible: '{count} account(s) skipped because their type does not fit this preset:',
     appliedPartial: 'Partially applied: {success} succeeded, {failed} failed',
     applyFailed: 'Failed to apply tier preset',
     loadFailed: 'Failed to load accounts',
@@ -30,7 +38,7 @@ export default {
       concurrency: 'Max Concurrency',
       concurrencyHint: 'Simultaneous upstream request slots',
       loadFactor: 'Load Factor',
-      loadFactorHint: 'Denominator for load-rate smoothing during sticky bursts',
+      loadFactorHint: 'Scheduling weight: load rate = in-flight ÷ load factor, and the lowest load rate wins within a priority. An account is skipped once in-flight reaches it, so keep it ≥ concurrency',
       tlsFingerprint: 'TLS Fingerprint Simulation',
       tlsFingerprintHint: 'Simulates the Claude Code (Node.js) TLS handshake. Not used for AWS Bedrock or Antigravity',
       tlsLockedOff: 'Always off',
@@ -41,14 +49,33 @@ export default {
       baseRpm: 'Base RPM Cap',
       stickyBuffer: 'Sticky Session RPM Buffer',
       windowCostLimit: '5h Window Spend Cap ($)',
-      windowCostLimitHint: '0 means unlimited',
+      windowCostLimitHint: 'USD at official API list price (before rate multipliers) used in the current 5-hour window. Above it only existing sessions continue. 0 = unlimited',
+      maxSessionsHint: 'Distinct client sessions at once; new sessions go to other accounts. 0 = unlimited',
+      idleTimeoutHint: 'A session frees its slot after this many idle minutes',
+      baseRpmHint: 'Requests per minute before new sessions are refused. 0 = unlimited',
+      stickyBufferHint: 'Extra RPM for existing sessions above the base. Keep it below the base RPM. 0 = automatic (concurrency + sessions)',
+      windowCostReserveHint: 'Extra USD for existing sessions above the cap. 0 = backend default $10',
       windowCostReserve: '5h Sticky Reserve ($)'
+    },
+    warnings: {
+      bufferNotBelowRpm: 'The sticky RPM buffer should be smaller than the base RPM',
+      reserveAboveLimit: 'The 5h sticky reserve is larger than the 5h cap (0 counts as $10)',
+      loadBelowConcurrency: 'Load factor below concurrency: the extra concurrency is never used for new requests'
+    },
+    diffFields: {
+      priority: 'P',
+      concurrency: 'C',
+      load_factor: 'LF',
+      enable_tls_fingerprint: 'TLS',
+      max_sessions: 'sessions',
+      base_rpm: 'RPM',
+      window_cost_limit: '5h $'
     },
     presets: {
       warmup: {
         name: 'Warmup (First 48h)',
         tag: 'Cold-Start Ramp',
-        summary: 'Gentle ramp-up for newly onboarded Max / Ultra subscriptions during their first 24–48 hours'
+        summary: 'One session at a time and a Pro-sized 5h cap for any new subscription during its first days, whatever its plan'
       },
       pro: {
         name: 'Pro (1x)',
@@ -110,7 +137,7 @@ export default {
       other: 'Other APIs'
     },
     providerHints: {
-      anthropic: 'Claude Pro / Max subscriptions, setup tokens, API keys and Bedrock. Session, RPM and 5h spend controls apply to OAuth / setup-token accounts.',
+      anthropic: 'Claude Pro / Max subscriptions, setup tokens, API keys and Bedrock. Session, RPM and 5h spend controls apply to OAuth / setup-token accounts. New OAuth accounts are created with the Max 20x values but no 5h cap; apply a tier after adding an account.',
       antigravity: 'Separate from Anthropic: low concurrency, no TLS fingerprint. New Antigravity accounts start on Warmup; raise them only after a few clean days.',
       openai: 'ChatGPT Plus / Pro OAuth and OpenAI API keys.',
       gemini: 'Gemini CLI OAuth (Google AI Pro / Ultra), AI Studio and Vertex keys.',

@@ -4,7 +4,7 @@ export default {
     description: '管理员专属：一键配置或微调账号调度与防风控参数。每个服务商（Anthropic、Antigravity、OpenAI、Gemini、Grok、其他 API）都有独立的档位与保存值',
     adminOnlyBadge: '仅管理员可操作',
     presetSectionTitle: '1. 选择或微调档位模板',
-    presetSectionHint: '先选择服务商，再点击档位卡片载入参数。微调与恢复默认只影响当前服务商；保存后仅存于本浏览器。',
+    presetSectionHint: '先选择服务商，再点击档位卡片载入参数。微调与恢复默认只影响当前服务商；保存后仅存于本浏览器（只保存与默认值不同的字段）。',
     saveCustomTemplate: '保存当前档位模板',
     resetDefaults: '恢复推荐默认值',
     templateSaved: '已保存档位模板参数',
@@ -12,6 +12,14 @@ export default {
     applyToSelected: '应用「{preset}」到已选账号 ({count})',
     applying: '正在应用...',
     appliedSuccess: '已成功将「{preset}」应用至 {count} 个账号',
+    appliedWithSkipped: '已将「{preset}」应用至 {count} 个账号；跳过 {skipped} 个类型不适用的账号',
+    noCompatibleAccounts: '所选账号都不适用此档位（订阅档位仅用于 OAuth / Setup Token，Tier-2 仅用于 API Key 与 Bedrock）',
+    confirmTitle: '应用「{preset}」？',
+    confirmMessage: '将更新 {count} 个账号。分组、代理、模型映射、凭证及其他 extra 设置保持不变。',
+    confirmButton: '应用',
+    noChanges: '已一致',
+    alsoWrites: 'Anthropic OAuth / Setup Token 账号还会写入：会话空闲释放时间、RPM 粘性缓冲、5h 粘性预留、开启会话 ID 伪装、RPM 策略 tiered。',
+    skippedIncompatible: '以下 {count} 个账号类型不适用此档位，已跳过：',
     appliedPartial: '部分完成：成功 {success} 个，失败 {failed} 个',
     applyFailed: '应用档位失败',
     loadFailed: '加载账号列表失败',
@@ -30,7 +38,7 @@ export default {
       concurrency: '最大并发 (Concurrency)',
       concurrencyHint: '同时建立的上游连接槽位数',
       loadFactor: '负载因子 (Load Factor)',
-      loadFactorHint: '负载率分母，用于吸收突发粘性流量',
+      loadFactorHint: '调度权重：负载率 = 在途请求 ÷ 负载因子，同优先级内负载率最低者优先；在途达到该值即跳过，应 ≥ 最大并发',
       tlsFingerprint: 'TLS 指纹模拟',
       tlsFingerprintHint: '模拟 Claude Code（Node.js）的 TLS 握手；AWS Bedrock 与 Antigravity 不使用',
       tlsLockedOff: '始终关闭',
@@ -41,14 +49,33 @@ export default {
       baseRpm: '基础 RPM 上限',
       stickyBuffer: '粘性会话 RPM 缓冲',
       windowCostLimit: '5h 窗口费用上限 ($)',
-      windowCostLimitHint: '0 表示不限额',
+      windowCostLimitHint: '当前 5 小时窗口内按官方 API 标价（未乘倍率）计算的美元用量，超过后只允许已有会话继续。0 表示不限额',
+      maxSessionsHint: '同时允许的不同客户端会话数，新会话会分配到其他账号。0 表示不限',
+      idleTimeoutHint: '会话空闲超过该分钟数后释放名额',
+      baseRpmHint: '每分钟请求数，超过后拒绝新会话。0 表示不限',
+      stickyBufferHint: '超过基础 RPM 后为已有会话额外保留的请求数，应小于基础 RPM。0 表示自动（并发 + 会话数）',
+      windowCostReserveHint: '超过 5h 上限后为已有会话额外保留的美元额度。0 表示使用后端默认 $10',
       windowCostReserve: '5h 粘性预留 ($)'
+    },
+    warnings: {
+      bufferNotBelowRpm: '粘性 RPM 缓冲应小于基础 RPM',
+      reserveAboveLimit: '5h 粘性预留大于 5h 上限（0 按 $10 计）',
+      loadBelowConcurrency: '负载因子小于最大并发：多出的并发不会被新请求用到'
+    },
+    diffFields: {
+      priority: 'P',
+      concurrency: 'C',
+      load_factor: 'LF',
+      enable_tls_fingerprint: 'TLS',
+      max_sessions: '会话',
+      base_rpm: 'RPM',
+      window_cost_limit: '5h $'
     },
     presets: {
       warmup: {
         name: 'Warmup 新号预热',
         tag: '首 48h 养号',
-        summary: '新注册/刚开订阅的大号前 24–48h 温和放量，避免零历史瞬间拉满触发审查'
+        summary: '新号前几天单会话、5h 限额与 Pro 相同，无论实际套餐，避免零历史瞬间拉满触发审查'
       },
       pro: {
         name: 'Pro (1x)',
@@ -110,7 +137,7 @@ export default {
       other: '其他 API'
     },
     providerHints: {
-      anthropic: 'Claude Pro / Max 订阅、Setup Token、API Key 与 Bedrock。会话数、RPM、5h 费用控制仅对 OAuth / Setup Token 生效。',
+      anthropic: 'Claude Pro / Max 订阅、Setup Token、API Key 与 Bedrock。会话数、RPM、5h 费用控制仅对 OAuth / Setup Token 生效。新建 OAuth 账号由后端按 Max 20x 参数创建但不含 5h 上限，添加账号后请在此应用档位。',
       antigravity: '与 Anthropic 隔离：低并发、不使用 TLS 指纹。新 Antigravity 账号从「新号预热」起步，稳定数天后再上调。',
       openai: 'ChatGPT Plus / Pro OAuth 与 OpenAI API Key。',
       gemini: 'Gemini CLI OAuth（Google AI Pro / Ultra）、AI Studio 与 Vertex Key。',

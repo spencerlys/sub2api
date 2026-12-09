@@ -4,6 +4,25 @@ import type { AccountListItem } from '@/types'
  * Tier presets are defined per provider. Each provider has its own preset list,
  * its own default values and its own saved overrides, so tuning (for example)
  * Anthropic Max 20x never changes what Antigravity accounts receive.
+ *
+ * Backend semantics of every field (see backend/internal/service/account.go):
+ * - priority: lower value is scheduled first (filterByMinPriority).
+ * - concurrency: hard cap of in-flight upstream requests (slot acquisition).
+ * - load_factor: denominator of the load rate, (in-flight + waiting) * 100 / load_factor.
+ *   At equal priority the lowest load rate wins; an account at >= 100% is skipped.
+ *   Empty falls back to concurrency.
+ * - enable_tls_fingerprint (extra): Node.js / Claude Code TLS handshake; ignored for
+ *   Bedrock and Antigravity.
+ * The remaining fields live in `extra` and are enforced only for Anthropic OAuth /
+ * setup-token accounts:
+ * - max_sessions: distinct sticky sessions allowed at once, 0 = unlimited.
+ * - session_idle_timeout_minutes: idle minutes before a session frees its slot (0 -> 5).
+ * - base_rpm: requests per minute before new sessions are refused, 0 = unlimited.
+ * - rpm_sticky_buffer: extra RPM kept for existing sessions above base_rpm
+ *   (0 -> automatic: concurrency + max_sessions, at least base_rpm / 5).
+ * - window_cost_limit: USD at official list price (usage_logs.total_cost, before any
+ *   rate multiplier) spent in the current 5-hour window, 0 = unlimited.
+ * - window_cost_sticky_reserve: extra USD for existing sessions above the limit (0 -> 10).
  */
 export type TierProvider = 'anthropic' | 'antigravity' | 'openai' | 'gemini' | 'grok' | 'other'
 
@@ -44,9 +63,11 @@ export interface AccountTierPresetDefinition {
 export type ProviderPresetValues = Partial<Record<AccountTierPresetId, AccountTierPresetValues>>
 export type ProviderPresetMap = Record<TierProvider, ProviderPresetValues>
 
-/** v2 stores overrides per provider: { [provider]: { [presetId]: values } }. */
-export const ACCOUNT_TIER_STORAGE_KEY = 'sub2api:admin:account_tier_presets:v2'
-/** v1 stored one shared map for every platform; it was tuned for Anthropic. */
+/** v3 stores only the fields that differ from the defaults, per provider. */
+export const ACCOUNT_TIER_STORAGE_KEY = 'sub2api:admin:account_tier_presets:v3'
+/** v2 stored a full snapshot per provider, which froze every default at save time. */
+export const LEGACY_V2_ACCOUNT_TIER_STORAGE_KEY = 'sub2api:admin:account_tier_presets:v2'
+/** v1 stored one shared full snapshot for every platform; it was tuned for Anthropic. */
 export const LEGACY_ACCOUNT_TIER_STORAGE_KEY = 'sub2api:admin:account_tier_presets:v1'
 
 const NO_ANTHROPIC_CONTROLS = {
@@ -58,20 +79,22 @@ const NO_ANTHROPIC_CONTROLS = {
   window_cost_sticky_reserve: 10
 }
 
+// Anthropic: one subscription should look like one person running Claude Code.
+// Window caps follow the plans' 1 : 5 : 20 ratio (10 : 45 : 180 USD per 5h).
 const WARMUP: AccountTierPresetDefinition = {
   id: 'warmup',
   badgeTone: 'amber',
   defaults: {
     priority: 1,
-    concurrency: 3,
-    load_factor: 6,
+    concurrency: 2,
+    load_factor: 2,
     enable_tls_fingerprint: true,
-    max_sessions: 3,
+    max_sessions: 1,
     session_idle_timeout_minutes: 10,
-    base_rpm: 35,
-    rpm_sticky_buffer: 8,
-    window_cost_limit: 40,
-    window_cost_sticky_reserve: 10
+    base_rpm: 15,
+    rpm_sticky_buffer: 5,
+    window_cost_limit: 10,
+    window_cost_sticky_reserve: 3
   }
 }
 
@@ -121,22 +144,22 @@ const MAX20: AccountTierPresetDefinition = {
     session_idle_timeout_minutes: 10,
     base_rpm: 80,
     rpm_sticky_buffer: 15,
-    window_cost_limit: 0,
-    window_cost_sticky_reserve: 10
+    window_cost_limit: 180,
+    window_cost_sticky_reserve: 20
   }
 }
 
-const ULTRA5: AccountTierPresetDefinition = {
-  id: 'ultra5',
-  badgeTone: 'purple',
-  defaults: { ...MAX5.defaults }
+/** Non-Anthropic providers never receive the Anthropic-only controls. */
+function withoutAnthropicControls(
+  def: AccountTierPresetDefinition,
+  id: AccountTierPresetId = def.id,
+  badgeTone: AccountTierPresetDefinition['badgeTone'] = def.badgeTone
+): AccountTierPresetDefinition {
+  return { id, badgeTone, defaults: { ...def.defaults, ...NO_ANTHROPIC_CONTROLS } }
 }
 
-const ULTRA20: AccountTierPresetDefinition = {
-  id: 'ultra20',
-  badgeTone: 'fuchsia',
-  defaults: { ...MAX20.defaults }
-}
+const ULTRA5 = withoutAnthropicControls(MAX5, 'ultra5', 'purple')
+const ULTRA20 = withoutAnthropicControls(MAX20, 'ultra20', 'fuchsia')
 
 const TIER2_API: AccountTierPresetDefinition = {
   id: 'tier2_api',
@@ -190,10 +213,11 @@ function clonePreset(def: AccountTierPresetDefinition): AccountTierPresetDefinit
 export const PROVIDER_TIER_PRESETS: Record<TierProvider, AccountTierPresetDefinition[]> = {
   anthropic: [WARMUP, PRO, MAX5, MAX20, TIER2_API].map(clonePreset),
   antigravity: [AG_WARMUP, AG_PRO, AG_ULTRA].map(clonePreset),
-  openai: [WARMUP, PRO, ULTRA5, ULTRA20, TIER2_API].map(clonePreset),
-  gemini: [WARMUP, PRO, ULTRA5, ULTRA20, TIER2_API].map(clonePreset),
-  grok: [GROK_OAUTH, PRO, TIER2_API].map(clonePreset),
-  other: [PRO, MAX5, MAX20, TIER2_API].map(clonePreset)
+  openai: [WARMUP, PRO, ULTRA5, ULTRA20, TIER2_API].map((d) => withoutAnthropicControls(d)),
+  gemini: [WARMUP, PRO, ULTRA5, ULTRA20, TIER2_API].map((d) => withoutAnthropicControls(d)),
+  // Grok OAuth must stay single-stream; Pro (concurrency 2) is not offered.
+  grok: [GROK_OAUTH, TIER2_API].map(clonePreset),
+  other: [PRO, MAX5, MAX20, TIER2_API].map((d) => withoutAnthropicControls(d))
 }
 
 export const DEFAULT_ACTIVE_PRESET: Record<TierProvider, AccountTierPresetId> = {
@@ -203,6 +227,53 @@ export const DEFAULT_ACTIVE_PRESET: Record<TierProvider, AccountTierPresetId> = 
   gemini: 'ultra20',
   grok: 'grok_oauth',
   other: 'tier2_api'
+}
+
+/**
+ * Defaults as shipped with the v1/v2 storage formats. Saved v1/v2 snapshots
+ * contain every field; a field equal to these old defaults was never edited, so
+ * it is dropped on load and the current default applies instead.
+ */
+const LEGACY_ANTHROPIC_V2: Partial<Record<AccountTierPresetId, AccountTierPresetValues>> = {
+  warmup: {
+    priority: 1,
+    concurrency: 3,
+    load_factor: 6,
+    enable_tls_fingerprint: true,
+    max_sessions: 3,
+    session_idle_timeout_minutes: 10,
+    base_rpm: 35,
+    rpm_sticky_buffer: 8,
+    window_cost_limit: 40,
+    window_cost_sticky_reserve: 10
+  },
+  pro: { ...PRO.defaults },
+  max5: { ...MAX5.defaults },
+  max20: { ...MAX20.defaults, window_cost_limit: 0, window_cost_sticky_reserve: 10 }
+}
+
+function legacyV2Defaults(provider: TierProvider, id: AccountTierPresetId): AccountTierPresetValues | undefined {
+  const a = LEGACY_ANTHROPIC_V2
+  switch (provider) {
+    case 'anthropic':
+      return id === 'tier2_api' ? TIER2_API.defaults : a[id]
+    case 'antigravity':
+      return findPresetDefinition('antigravity', id)?.defaults
+    case 'grok':
+      return id === 'grok_oauth' ? GROK_OAUTH.defaults : id === 'tier2_api' ? TIER2_API.defaults : undefined
+    default: {
+      const map: Partial<Record<AccountTierPresetId, AccountTierPresetValues | undefined>> = {
+        warmup: a.warmup,
+        pro: a.pro,
+        max5: a.max5,
+        max20: a.max20,
+        ultra5: a.max5,
+        ultra20: a.max20,
+        tier2_api: TIER2_API.defaults
+      }
+      return map[id]
+    }
+  }
 }
 
 export function providerForPlatform(platform: string | undefined | null): TierProvider {
@@ -249,13 +320,33 @@ export function createDefaultProviderPresetMap(): ProviderPresetMap {
   return map
 }
 
-function mergeSaved(target: ProviderPresetValues, provider: TierProvider, saved: unknown): void {
+type FieldKey = keyof AccountTierPresetValues
+
+/**
+ * Applies saved overrides. Only fields of the right type are taken; when
+ * `legacyBase` is given (v1/v2 full snapshots), fields equal to the old default
+ * are skipped so updated defaults reach admins who never edited them.
+ */
+function mergeSaved(
+  target: ProviderPresetValues,
+  provider: TierProvider,
+  saved: unknown,
+  legacyBase?: (id: AccountTierPresetId) => AccountTierPresetValues | undefined
+): void {
   if (!saved || typeof saved !== 'object') return
-  const savedMap = saved as Partial<Record<AccountTierPresetId, Partial<AccountTierPresetValues>>>
+  const savedMap = saved as Partial<Record<AccountTierPresetId, Record<string, unknown>>>
   for (const def of PROVIDER_TIER_PRESETS[provider]) {
     const override = savedMap[def.id]
-    if (override && typeof override === 'object') {
-      target[def.id] = { ...(target[def.id] as AccountTierPresetValues), ...override }
+    const current = target[def.id]
+    if (!override || typeof override !== 'object' || !current) continue
+    const base = legacyBase?.(def.id)
+    for (const key of Object.keys(def.defaults) as FieldKey[]) {
+      const value = override[key]
+      if (typeof value !== typeof def.defaults[key]) continue
+      if (typeof value === 'number' && !Number.isFinite(value)) continue
+      if (base && base[key] === value) continue
+      const writable: Record<string, unknown> = current as unknown as Record<string, unknown>
+      writable[key] = value
     }
   }
   if (provider === 'antigravity') {
@@ -267,9 +358,9 @@ function mergeSaved(target: ProviderPresetValues, provider: TierProvider, saved:
 }
 
 /**
- * Builds the preset map from defaults plus saved overrides. v2 overrides are
- * per provider; legacy v1 overrides (one shared map) are applied to Anthropic
- * only, because that is what they were tuned for.
+ * Builds the preset map from defaults plus saved overrides. v3 holds per-provider
+ * diffs. Legacy v2 (per-provider full snapshot) and v1 (one shared snapshot,
+ * applied to Anthropic only) are read when no v3 exists.
  */
 export function loadProviderPresetMap(storage: Pick<Storage, 'getItem'> | undefined): ProviderPresetMap {
   const map = createDefaultProviderPresetMap()
@@ -283,14 +374,44 @@ export function loadProviderPresetMap(storage: Pick<Storage, 'getItem'> | undefi
       }
       return map
     }
+    const v2 = storage.getItem(LEGACY_V2_ACCOUNT_TIER_STORAGE_KEY)
+    if (v2) {
+      const parsed = JSON.parse(v2) as Partial<Record<TierProvider, unknown>>
+      for (const provider of TIER_PROVIDERS) {
+        mergeSaved(map[provider], provider, parsed?.[provider], (id) => legacyV2Defaults(provider, id))
+      }
+      return map
+    }
     const legacy = storage.getItem(LEGACY_ACCOUNT_TIER_STORAGE_KEY)
     if (legacy) {
-      mergeSaved(map.anthropic, 'anthropic', JSON.parse(legacy))
+      mergeSaved(map.anthropic, 'anthropic', JSON.parse(legacy), (id) => legacyV2Defaults('anthropic', id))
     }
   } catch {
     // Ignore storage read errors
   }
   return map
+}
+
+/** Serializes only the fields that differ from the defaults (v3 format). */
+export function serializeProviderPresetMap(map: ProviderPresetMap): string {
+  const out: Partial<Record<TierProvider, Partial<Record<AccountTierPresetId, Record<string, unknown>>>>> = {}
+  for (const provider of TIER_PROVIDERS) {
+    for (const def of PROVIDER_TIER_PRESETS[provider]) {
+      const values = map[provider]?.[def.id]
+      if (!values) continue
+      const diff: Record<string, unknown> = {}
+      for (const key of Object.keys(def.defaults) as FieldKey[]) {
+        if (provider === 'antigravity' && key === 'enable_tls_fingerprint') continue
+        if (values[key] !== def.defaults[key]) {
+          diff[key] = values[key]
+        }
+      }
+      if (Object.keys(diff).length > 0) {
+        out[provider] = { ...out[provider], [def.id]: diff }
+      }
+    }
+  }
+  return JSON.stringify(out)
 }
 
 export function isAnthropicSubscriptionAccount(account: Pick<AccountListItem, 'platform' | 'type'>): boolean {
@@ -299,6 +420,18 @@ export function isAnthropicSubscriptionAccount(account: Pick<AccountListItem, 'p
 
 export function isBedrockAccount(account: Pick<AccountListItem, 'platform' | 'type'>): boolean {
   return account.platform === 'anthropic' && account.type === 'bedrock'
+}
+
+/**
+ * Mirrors the backend's isSubscriptionTierAccount: OAuth / setup-token logins and
+ * API keys in a "coding" or "go" subscription mode.
+ */
+export function isSubscriptionTierAccount(
+  account: Pick<AccountListItem, 'type'> & { credentials?: Record<string, unknown> | null }
+): boolean {
+  if (account.type === 'oauth' || account.type === 'setup-token') return true
+  const mode = account.credentials?.account_mode
+  return mode === 'coding' || mode === 'go'
 }
 
 export type AccountPayloadKind = 'anthropic_sub' | 'bedrock' | 'antigravity' | 'standard'
@@ -369,33 +502,82 @@ export function classifyAccountKind(account: Pick<AccountListItem, 'platform' | 
   return 'standard'
 }
 
-/** Matches an account against its own provider's presets only. */
+/**
+ * Presets that fit the account type: subscription logins get the plan tiers,
+ * pay-as-you-go keys (API key, Bedrock, Vertex...) get the Tier-2 overflow preset.
+ */
+export function quickPresetsForAccount(account: AccountListItem): AccountTierPresetId[] {
+  const ids = PROVIDER_TIER_PRESETS[providerForAccount(account)].map((p) => p.id)
+  if (!ids.includes('tier2_api')) return ids
+  if (isSubscriptionTierAccount(account)) return ids.filter((id) => id !== 'tier2_api')
+  return ['tier2_api']
+}
+
+export function isPresetCompatible(account: AccountListItem, presetId: AccountTierPresetId): boolean {
+  return quickPresetsForAccount(account).includes(presetId)
+}
+
+export type TierDiffField =
+  | 'priority'
+  | 'concurrency'
+  | 'load_factor'
+  | 'enable_tls_fingerprint'
+  | 'max_sessions'
+  | 'base_rpm'
+  | 'window_cost_limit'
+
+export interface TierFieldChange {
+  field: TierDiffField
+  from: number | boolean
+  to: number | boolean
+}
+
+function accountTlsEnabled(account: AccountListItem): boolean {
+  return Boolean(account.enable_tls_fingerprint ?? account.extra?.enable_tls_fingerprint ?? false)
+}
+
+/**
+ * Compares the account's live values with what the preset would write. Used for
+ * both tier detection (no changes = that tier) and the pre-apply preview.
+ */
+export function diffAccountAgainstPreset(
+  account: AccountListItem,
+  values: AccountTierPresetValues
+): TierFieldChange[] {
+  const kind = classifyAccountKind(account)
+  const payload = buildBulkUpdatePayloadForKind(kind, values)
+  const extra = (payload.extra ?? {}) as Record<string, unknown>
+  const pairs: Array<[TierDiffField, number | boolean, number | boolean]> = [
+    ['priority', account.priority, payload.priority as number],
+    ['concurrency', account.concurrency, payload.concurrency as number],
+    ['load_factor', account.load_factor || account.concurrency, payload.load_factor as number]
+  ]
+  if (kind === 'anthropic_sub' || kind === 'standard') {
+    pairs.push(['enable_tls_fingerprint', accountTlsEnabled(account), Boolean(extra.enable_tls_fingerprint)])
+  }
+  if (kind === 'anthropic_sub') {
+    pairs.push(
+      ['max_sessions', account.max_sessions ?? 0, extra.max_sessions as number],
+      ['base_rpm', account.base_rpm ?? 0, extra.base_rpm as number],
+      ['window_cost_limit', account.window_cost_limit ?? 0, extra.window_cost_limit as number]
+    )
+  }
+  return pairs.filter(([, from, to]) => from !== to).map(([field, from, to]) => ({ field, from, to }))
+}
+
+/** Matches an account against the compatible presets of its own provider. */
 export function detectAccountTierId(
   account: AccountListItem,
   presetMap: ProviderPresetMap
 ): AccountTierPresetId | 'custom' {
-  const provider = providerForAccount(account)
-  const values = presetMap[provider]
-  const effLoad = account.load_factor ?? account.concurrency
-  for (const def of PROVIDER_TIER_PRESETS[provider]) {
-    const v = values[def.id]
-    if (v && account.concurrency === v.concurrency && effLoad === v.load_factor) {
-      return def.id
+  const values = presetMap[providerForAccount(account)]
+  for (const id of quickPresetsForAccount(account)) {
+    const v = values[id]
+    if (v && diffAccountAgainstPreset(account, v).length === 0) {
+      return id
     }
   }
   return 'custom'
-}
-
-export function quickPresetsForAccount(account: Pick<AccountListItem, 'platform' | 'type'>): AccountTierPresetId[] {
-  const provider = providerForAccount(account)
-  const ids = PROVIDER_TIER_PRESETS[provider].map((p) => p.id)
-  if (provider === 'grok' && account.type === 'oauth') {
-    return ids.filter((id) => id !== 'tier2_api')
-  }
-  if (account.type === 'oauth' || account.type === 'setup-token') {
-    return ids.filter((id) => id !== 'tier2_api')
-  }
-  return ids
 }
 
 export function shortPresetLabel(id: AccountTierPresetId): string {

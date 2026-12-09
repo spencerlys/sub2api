@@ -107,13 +107,13 @@
                 C:{{ activeValues[preset.id]!.concurrency }} / LF:{{ activeValues[preset.id]!.load_factor }}
               </span>
               <span
-                v-if="activeValues[preset.id]!.base_rpm > 0"
+                v-if="activeProvider === 'anthropic' && activeValues[preset.id]!.base_rpm > 0"
                 class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-dark-700"
               >
                 {{ activeValues[preset.id]!.base_rpm }}RPM
               </span>
               <span
-                v-if="activeValues[preset.id]!.window_cost_limit > 0"
+                v-if="activeProvider === 'anthropic' && activeValues[preset.id]!.window_cost_limit > 0"
                 class="rounded bg-amber-50 px-1.5 py-0.5 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300"
               >
                 ${{ activeValues[preset.id]!.window_cost_limit }}/5h
@@ -205,6 +205,7 @@
                   class="input"
                   data-testid="editor-max-sessions"
                 />
+                <p class="input-hint">{{ t('admin.accountTiers.fields.maxSessionsHint') }}</p>
               </div>
               <div>
                 <label class="input-label text-xs">{{ t('admin.accountTiers.fields.idleTimeout') }}</label>
@@ -216,6 +217,7 @@
                   class="input"
                   data-testid="editor-idle-timeout"
                 />
+                <p class="input-hint">{{ t('admin.accountTiers.fields.idleTimeoutHint') }}</p>
               </div>
               <div>
                 <label class="input-label text-xs">{{ t('admin.accountTiers.fields.baseRpm') }}</label>
@@ -227,6 +229,7 @@
                   class="input"
                   data-testid="editor-base-rpm"
                 />
+                <p class="input-hint">{{ t('admin.accountTiers.fields.baseRpmHint') }}</p>
               </div>
               <div>
                 <label class="input-label text-xs">{{ t('admin.accountTiers.fields.stickyBuffer') }}</label>
@@ -238,6 +241,7 @@
                   class="input"
                   data-testid="editor-sticky-buffer"
                 />
+                <p class="input-hint">{{ t('admin.accountTiers.fields.stickyBufferHint') }}</p>
               </div>
               <div>
                 <label class="input-label text-xs">{{ t('admin.accountTiers.fields.windowCostLimit') }}</label>
@@ -261,9 +265,17 @@
                   class="input"
                   data-testid="editor-window-reserve"
                 />
+                <p class="input-hint">{{ t('admin.accountTiers.fields.windowCostReserveHint') }}</p>
               </div>
             </div>
           </div>
+          <ul
+            v-if="activePresetWarnings.length > 0"
+            class="list-disc space-y-0.5 pl-5 text-xs text-amber-700 dark:text-amber-300"
+            data-testid="preset-warnings"
+          >
+            <li v-for="w in activePresetWarnings" :key="w">{{ t(`admin.accountTiers.warnings.${w}`) }}</li>
+          </ul>
         </div>
       </section>
 
@@ -321,7 +333,7 @@
               class="btn btn-primary text-xs"
               :disabled="applying || selectedIds.length === 0"
               data-testid="batch-apply-active-preset"
-              @click="applyPresetToAccounts(selectedAccounts, activePresetId)"
+              @click="requestApply(selectedAccounts, activePresetId)"
             >
               {{
                 applying
@@ -421,7 +433,7 @@
                     :class="detectedTierClass(row)"
                     :data-testid="`detected-tier-${row.id}`"
                   >
-                    {{ t(`admin.accountTiers.presets.${detectAccountTierId(row, presetMap)}.name`) }}
+                    {{ t(`admin.accountTiers.presets.${detectedTiers.get(row.id) ?? 'custom'}.name`) }}
                   </span>
                 </td>
 
@@ -490,11 +502,11 @@
                       :data-testid="`quick-apply-${row.id}-${pid}`"
                       class="rounded-md border px-2 py-1 text-xs font-medium transition-colors"
                       :class="
-                        detectAccountTierId(row, presetMap) === pid
+                        detectedTiers.get(row.id) === pid
                           ? 'border-primary-500 bg-primary-50 text-primary-700 dark:border-primary-400 dark:bg-primary-900/30 dark:text-primary-300'
                           : 'border-gray-200 bg-white text-gray-700 hover:border-primary-400 hover:text-primary-600 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200'
                       "
-                      @click="applyPresetToAccounts([row], pid)"
+                      @click="requestApply([row], pid)"
                     >
                       {{ shortPresetLabel(pid) }}
                     </button>
@@ -511,6 +523,48 @@
           />
         </div>
       </section>
+
+      <ConfirmDialog
+        :show="pendingApply !== null"
+        :title="pendingApply ? t('admin.accountTiers.confirmTitle', { preset: t(`admin.accountTiers.presets.${pendingApply.presetId}.name`) }) : ''"
+        :message="pendingApply ? t('admin.accountTiers.confirmMessage', { count: pendingApply.plans.length }) : ''"
+        :confirm-text="t('admin.accountTiers.confirmButton')"
+        @confirm="confirmApply"
+        @cancel="pendingApply = null"
+      >
+        <div v-if="pendingApply" class="space-y-3 text-xs" data-testid="apply-preview">
+          <ul class="max-h-72 space-y-1.5 overflow-y-auto">
+            <li
+              v-for="plan in pendingApply.plans"
+              :key="plan.account.id"
+              :data-testid="`apply-preview-${plan.account.id}`"
+              class="rounded-md bg-gray-50 px-2 py-1.5 dark:bg-dark-700/60"
+            >
+              <span class="font-mono text-gray-400">#{{ plan.account.id }}</span>
+              <span class="ml-1 font-medium text-gray-800 dark:text-gray-100">{{ plan.account.name }}</span>
+              <span v-if="plan.changes.length === 0" class="ml-2 text-gray-500 dark:text-gray-400">
+                {{ t('admin.accountTiers.noChanges') }}
+              </span>
+              <div v-else class="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-gray-600 dark:text-gray-300">
+                <span v-for="c in plan.changes" :key="c.field">
+                  {{ t(`admin.accountTiers.diffFields.${c.field}`) }}: {{ formatDiffValue(c.from) }} → {{ formatDiffValue(c.to) }}
+                </span>
+              </div>
+            </li>
+          </ul>
+          <p v-if="pendingApply.hasAnthropicSub" class="text-gray-500 dark:text-gray-400">
+            {{ t('admin.accountTiers.alsoWrites') }}
+          </p>
+          <p
+            v-if="pendingApply.skipped.length > 0"
+            class="text-amber-700 dark:text-amber-300"
+            data-testid="apply-preview-skipped"
+          >
+            {{ t('admin.accountTiers.skippedIncompatible', { count: pendingApply.skipped.length }) }}
+            {{ pendingApply.skipped.map((a) => `#${a.id}`).join(', ') }}
+          </p>
+        </div>
+      </ConfirmDialog>
     </div>
   </AppLayout>
 </template>
@@ -525,6 +579,7 @@ import { adminAPI } from '@/api/admin'
 import type { AccountListItem } from '@/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import PlatformTypeBadge from '@/components/common/PlatformTypeBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
 import {
@@ -535,18 +590,22 @@ import {
   classifyAccountKind,
   createDefaultProviderValues,
   detectAccountTierId,
+  diffAccountAgainstPreset,
   findPresetDefinition,
   isAnthropicSubscriptionAccount,
+  isPresetCompatible,
   loadProviderPresetMap,
   presetDefinitionsFor,
   providerForAccount,
   quickPresetsForAccount,
+  serializeProviderPresetMap,
   shortPresetLabel,
   type AccountPayloadKind,
   type AccountTierPresetDefinition,
   type AccountTierPresetId,
   type AccountTierPresetValues,
   type ProviderPresetMap,
+  type TierFieldChange,
   type TierProvider
 } from '@/constants/accountTierPresets'
 
@@ -587,7 +646,7 @@ function savePresetsToStorage(): void {
       const v = presetMap.antigravity[def.id]
       if (v) v.enable_tls_fingerprint = false
     }
-    globalThis.localStorage?.setItem(ACCOUNT_TIER_STORAGE_KEY, JSON.stringify(presetMap))
+    globalThis.localStorage?.setItem(ACCOUNT_TIER_STORAGE_KEY, serializeProviderPresetMap(presetMap))
     appStore.showSuccess(t('admin.accountTiers.templateSaved'))
   } catch (err: any) {
     appStore.showError(err?.message || t('admin.accountTiers.applyFailed'))
@@ -602,7 +661,7 @@ function resetAllPresets(): void {
     Object.assign(presetMap[provider][def.id] as AccountTierPresetValues, defaults[def.id])
   }
   try {
-    globalThis.localStorage?.setItem(ACCOUNT_TIER_STORAGE_KEY, JSON.stringify(presetMap))
+    globalThis.localStorage?.setItem(ACCOUNT_TIER_STORAGE_KEY, serializeProviderPresetMap(presetMap))
   } catch {
     // Ignore storage write errors
   }
@@ -644,7 +703,7 @@ function badgeToneClass(tone: AccountTierPresetDefinition['badgeTone']): string 
 }
 
 function detectedTierClass(row: AccountListItem): string {
-  const tierId = detectAccountTierId(row, presetMap)
+  const tierId = detectedTiers.value.get(row.id) ?? 'custom'
   const found = findPresetDefinition(providerForAccount(row), tierId)
   if (!found) {
     return 'bg-gray-100 text-gray-700 dark:bg-dark-700 dark:text-gray-300'
@@ -740,22 +799,94 @@ async function loadAccounts(): Promise<void> {
   }
 }
 
+interface ApplyPlan {
+  account: AccountListItem
+  changes: TierFieldChange[]
+}
+
+interface PendingApply {
+  presetId: AccountTierPresetId
+  plans: ApplyPlan[]
+  skipped: AccountListItem[]
+  hasAnthropicSub: boolean
+}
+
+const pendingApply = ref<PendingApply | null>(null)
+
+const detectedTiers = computed(() => {
+  const out = new Map<number, AccountTierPresetId | 'custom'>()
+  for (const acc of providerAccounts.value) out.set(acc.id, detectAccountTierId(acc, presetMap))
+  return out
+})
+
+type PresetWarning = 'bufferNotBelowRpm' | 'reserveAboveLimit' | 'loadBelowConcurrency'
+
+const activePresetWarnings = computed<PresetWarning[]>(() => {
+  const v = activePreset.value
+  const out: PresetWarning[] = []
+  if (!v) return out
+  if (activeProvider.value === 'anthropic') {
+    if (v.base_rpm > 0 && v.rpm_sticky_buffer >= v.base_rpm) out.push('bufferNotBelowRpm')
+    if (v.window_cost_limit > 0 && (v.window_cost_sticky_reserve || 10) > v.window_cost_limit) out.push('reserveAboveLimit')
+  }
+  if (v.load_factor > 0 && v.load_factor < v.concurrency) out.push('loadBelowConcurrency')
+  return out
+})
+
+function formatDiffValue(value: number | boolean): string {
+  if (typeof value === 'boolean') return value ? 'on' : 'off'
+  return value === 0 ? '∞' : String(value)
+}
+
+// Builds a preview: which accounts change and how. Accounts whose type does not
+// fit the preset (e.g. an API key and a subscription tier) are skipped.
+function requestApply(targets: AccountListItem[], presetId: AccountTierPresetId): void {
+  if (!isAdmin.value || targets.length === 0 || applying.value) return
+  const plans: ApplyPlan[] = []
+  const skipped: AccountListItem[] = []
+  for (const acc of targets) {
+    const values = presetMap[providerForAccount(acc)][presetId]
+    if (!values || !isPresetCompatible(acc, presetId)) {
+      skipped.push(acc)
+      continue
+    }
+    plans.push({ account: acc, changes: diffAccountAgainstPreset(acc, values) })
+  }
+  if (plans.length === 0) {
+    appStore.showError(t('admin.accountTiers.noCompatibleAccounts'))
+    return
+  }
+  pendingApply.value = {
+    presetId,
+    plans,
+    skipped,
+    hasAnthropicSub: plans.some((p) => classifyAccountKind(p.account) === 'anthropic_sub')
+  }
+}
+
+async function confirmApply(): Promise<void> {
+  const pending = pendingApply.value
+  pendingApply.value = null
+  if (!pending) return
+  await applyPresetToAccounts(
+    pending.plans.map((p) => p.account),
+    pending.presetId,
+    pending.skipped.length
+  )
+}
+
 async function applyPresetToAccounts(
   targets: AccountListItem[],
-  presetId: AccountTierPresetId
+  presetId: AccountTierPresetId,
+  skipped: number
 ): Promise<void> {
   if (!isAdmin.value || targets.length === 0 || applying.value) return
   applying.value = true
   try {
     // Each account only receives a preset from its own provider's set.
     const buckets = new Map<string, { provider: TierProvider; kind: AccountPayloadKind; ids: number[] }>()
-    let skipped = 0
     for (const acc of targets) {
       const provider = providerForAccount(acc)
-      if (!presetMap[provider][presetId]) {
-        skipped += 1
-        continue
-      }
       const kind = classifyAccountKind(acc)
       const key = `${provider}:${kind}`
       if (!buckets.has(key)) buckets.set(key, { provider, kind, ids: [] })
@@ -763,7 +894,7 @@ async function applyPresetToAccounts(
     }
 
     let totalSuccess = 0
-    let totalFailed = skipped
+    let totalFailed = 0
     for (const { provider, kind, ids } of buckets.values()) {
       const values = presetMap[provider][presetId] as AccountTierPresetValues
       const payload = buildBulkUpdatePayloadForKind(kind, values)
@@ -774,9 +905,10 @@ async function applyPresetToAccounts(
 
     if (totalFailed === 0) {
       appStore.showSuccess(
-        t('admin.accountTiers.appliedSuccess', {
+        t(skipped > 0 ? 'admin.accountTiers.appliedWithSkipped' : 'admin.accountTiers.appliedSuccess', {
           preset: t(`admin.accountTiers.presets.${presetId}.name`),
-          count: totalSuccess
+          count: totalSuccess,
+          skipped
         })
       )
     } else {

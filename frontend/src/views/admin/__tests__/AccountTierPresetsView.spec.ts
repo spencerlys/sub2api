@@ -2,6 +2,11 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { isOwnerAllowedAdminPath } from '@/router/roleHome'
 import AccountTierPresetsView from '../AccountTierPresetsView.vue'
+import {
+  ACCOUNT_TIER_STORAGE_KEY,
+  LEGACY_V2_ACCOUNT_TIER_STORAGE_KEY,
+  PROVIDER_TIER_PRESETS
+} from '@/constants/accountTierPresets'
 
 const {
   authState,
@@ -63,12 +68,12 @@ const sampleAccounts = [
     status: 'active',
     schedulable: true,
     priority: 1,
-    concurrency: 3,
-    load_factor: 6,
-    max_sessions: 3,
-    base_rpm: 35,
-    rpm_sticky_buffer: 8,
-    window_cost_limit: 40,
+    concurrency: 2,
+    load_factor: 2,
+    max_sessions: 1,
+    base_rpm: 15,
+    rpm_sticky_buffer: 5,
+    window_cost_limit: 10,
     enable_tls_fingerprint: true,
     session_id_masking_enabled: true
   },
@@ -79,7 +84,7 @@ const sampleAccounts = [
     type: 'oauth',
     status: 'active',
     schedulable: true,
-    priority: 1,
+    priority: 2,
     concurrency: 2,
     load_factor: 3,
     max_sessions: 2,
@@ -88,6 +93,47 @@ const sampleAccounts = [
     window_cost_limit: 10,
     enable_tls_fingerprint: true,
     session_id_masking_enabled: true
+  },
+  {
+    // Created by the backend before the Max 20x preset got a 5h cap.
+    id: 62,
+    name: 'legacy-max20',
+    platform: 'anthropic',
+    type: 'oauth',
+    status: 'active',
+    schedulable: true,
+    priority: 1,
+    concurrency: 8,
+    load_factor: 15,
+    max_sessions: 8,
+    base_rpm: 80,
+    rpm_sticky_buffer: 15,
+    enable_tls_fingerprint: true,
+    session_id_masking_enabled: true
+  },
+  {
+    id: 63,
+    name: 'anthropic-key',
+    platform: 'anthropic',
+    type: 'apikey',
+    status: 'active',
+    schedulable: true,
+    priority: 2,
+    concurrency: 30,
+    load_factor: 60,
+    extra: { enable_tls_fingerprint: true }
+  },
+  {
+    id: 80,
+    name: 'grok-sso',
+    platform: 'grok',
+    type: 'oauth',
+    status: 'active',
+    schedulable: true,
+    priority: 1,
+    concurrency: 1,
+    load_factor: null,
+    extra: { enable_tls_fingerprint: true }
   },
   {
     id: 70,
@@ -115,6 +161,11 @@ const sampleAccounts = [
   }
 ]
 
+async function confirmApply(wrapper: ReturnType<typeof mountView>) {
+  await wrapper.get('[data-testid="confirm-apply"]').trigger('click')
+  await flushPromises()
+}
+
 function mountView() {
   return mount(AccountTierPresetsView, {
     global: {
@@ -122,7 +173,13 @@ function mountView() {
         AppLayout: { template: '<div><slot /></div>' },
         EmptyState: true,
         PlatformTypeBadge: true,
-        Icon: true
+        Icon: true,
+        ConfirmDialog: {
+          props: ['show', 'title', 'message', 'confirmText'],
+          emits: ['confirm', 'cancel'],
+          template:
+            '<div v-if="show" data-testid="confirm-dialog"><slot /><button data-testid="confirm-apply" @click="$emit(\'confirm\')" /><button data-testid="cancel-apply" @click="$emit(\'cancel\')" /></div>'
+        }
       }
     }
   })
@@ -163,8 +220,19 @@ describe('AccountTierPresetsView (Admin-only)', () => {
     expect(wrapper.find('[data-testid="tier-account-row-70"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="tier-account-row-72"]').exists()).toBe(false)
 
+    // Same concurrency / load factor as Max 20x but no 5h cap: not reported as Max 20x.
+    expect(wrapper.get('[data-testid="detected-tier-62"]').text()).toContain('presets.custom.name')
+    expect(wrapper.get('[data-testid="detected-tier-63"]').text()).toContain('presets.tier2_api.name')
+
     await wrapper.get('[data-testid="quick-apply-61-max20"]').trigger('click')
     await flushPromises()
+    // Nothing is written before the preview is confirmed.
+    expect(bulkUpdateMock).not.toHaveBeenCalled()
+    const preview = wrapper.get('[data-testid="apply-preview-61"]').text()
+    expect(preview).toContain('diffFields.concurrency: 2 → 8')
+    expect(preview).toContain('diffFields.max_sessions: 1 → 8')
+    expect(preview).toContain('diffFields.window_cost_limit: 10 → 180')
+    await confirmApply(wrapper)
 
     expect(bulkUpdateMock).toHaveBeenCalledTimes(1)
     expect(bulkUpdateMock).toHaveBeenCalledWith([61], {
@@ -179,10 +247,79 @@ describe('AccountTierPresetsView (Admin-only)', () => {
         base_rpm: 80,
         rpm_strategy: 'tiered',
         rpm_sticky_buffer: 15,
-        window_cost_limit: 0,
-        window_cost_sticky_reserve: 10
+        window_cost_limit: 180,
+        window_cost_sticky_reserve: 20
       }
     })
+  })
+
+  it('offers subscription tiers only to subscription logins and skips mismatched accounts on bulk apply', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="quick-apply-63-max20"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="quick-apply-63-tier2_api"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="quick-apply-61-tier2_api"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="select-account-61"]').trigger('change')
+    await wrapper.get('[data-testid="select-account-63"]').trigger('change')
+    await wrapper.get('[data-testid="batch-apply-active-preset"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="apply-preview-61"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="apply-preview-63"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="apply-preview-skipped"]').text()).toContain('#63')
+
+    await confirmApply(wrapper)
+    expect(bulkUpdateMock).toHaveBeenCalledTimes(1)
+    expect(bulkUpdateMock).toHaveBeenCalledWith([61], expect.objectContaining({ concurrency: 8 }))
+    expect(showSuccessMock).toHaveBeenCalledWith('admin.accountTiers.appliedWithSkipped')
+  })
+
+  it('does nothing when the preview is cancelled', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="quick-apply-53-max5"]').trigger('click')
+    await wrapper.get('[data-testid="cancel-apply"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="confirm-dialog"]').exists()).toBe(false)
+    expect(bulkUpdateMock).not.toHaveBeenCalled()
+  })
+
+  it('keeps Grok OAuth single-stream', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="provider-tab-grok"]').trigger('click')
+    expect(wrapper.get('[data-testid="detected-tier-80"]').text()).toContain('presets.grok_oauth.name')
+    expect(wrapper.find('[data-testid="preset-card-pro"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="quick-apply-80-tier2_api"]').exists()).toBe(false)
+  })
+
+  it('has internally consistent defaults', () => {
+    for (const defs of Object.values(PROVIDER_TIER_PRESETS)) {
+      for (const { id, defaults: v } of defs) {
+        expect(v.load_factor, id).toBeGreaterThanOrEqual(v.concurrency)
+        if (v.base_rpm > 0) expect(v.rpm_sticky_buffer, id).toBeLessThan(v.base_rpm)
+        if (v.window_cost_limit > 0) expect(v.window_cost_sticky_reserve, id).toBeLessThanOrEqual(v.window_cost_limit)
+      }
+    }
+    const a = Object.fromEntries(PROVIDER_TIER_PRESETS.anthropic.map((d) => [d.id, d.defaults]))
+    // Pro : Max 5x : Max 20x spend caps follow the plans' 1 : 5 : 20 capacity.
+    expect(a.pro!.window_cost_limit).toBeLessThan(a.max5!.window_cost_limit)
+    expect(a.max5!.window_cost_limit).toBeLessThan(a.max20!.window_cost_limit)
+    // Warmup is never heavier than Pro.
+    expect(a.warmup!.max_sessions).toBeLessThanOrEqual(a.pro!.max_sessions)
+    expect(a.warmup!.base_rpm).toBeLessThanOrEqual(a.pro!.base_rpm)
+    expect(a.warmup!.window_cost_limit).toBeLessThanOrEqual(a.pro!.window_cost_limit)
+    expect(a.warmup!.load_factor).toBeLessThanOrEqual(a.pro!.load_factor)
+    // Anthropic-only controls are zero for every other provider.
+    for (const provider of ['antigravity', 'openai', 'gemini', 'grok', 'other'] as const) {
+      for (const { id, defaults: v } of PROVIDER_TIER_PRESETS[provider]) {
+        expect([v.max_sessions, v.base_rpm, v.window_cost_limit], `${provider}.${id}`).toEqual([0, 0, 0])
+      }
+    }
   })
 
   it('keeps provider values isolated: editing Anthropic Max 5x does not change OpenAI Ultra 5x', async () => {
@@ -194,6 +331,7 @@ describe('AccountTierPresetsView (Admin-only)', () => {
     await wrapper.get('[data-testid="select-account-53"]').trigger('change')
     await wrapper.get('[data-testid="batch-apply-active-preset"]').trigger('click')
     await flushPromises()
+    await confirmApply(wrapper)
 
     expect(bulkUpdateMock).toHaveBeenCalledTimes(1)
     expect(bulkUpdateMock).toHaveBeenCalledWith(
@@ -215,6 +353,7 @@ describe('AccountTierPresetsView (Admin-only)', () => {
 
     await wrapper.get('[data-testid="quick-apply-70-ultra5"]').trigger('click')
     await flushPromises()
+    await confirmApply(wrapper)
     expect(bulkUpdateMock).toHaveBeenLastCalledWith([70], {
       priority: 1,
       concurrency: 5,
@@ -236,6 +375,7 @@ describe('AccountTierPresetsView (Admin-only)', () => {
 
     await wrapper.get('[data-testid="quick-apply-72-warmup"]').trigger('click')
     await flushPromises()
+    await confirmApply(wrapper)
     expect(bulkUpdateMock).toHaveBeenCalledWith([72], {
       priority: 1,
       concurrency: 1,
@@ -258,5 +398,61 @@ describe('AccountTierPresetsView (Admin-only)', () => {
     await wrapper.get('[data-testid="provider-tab-antigravity"]').trigger('click')
     await wrapper.get('[data-testid="preset-card-warmup"]').trigger('click')
     expect((wrapper.get('[data-testid="editor-concurrency"]').element as HTMLInputElement).value).toBe('1')
+  })
+
+  it('migrates v2 full snapshots: untouched old defaults pick up new defaults, edits are kept, saves are diff-only', async () => {
+    const oldWarmup = {
+      priority: 1,
+      concurrency: 3,
+      load_factor: 6,
+      enable_tls_fingerprint: true,
+      max_sessions: 3,
+      session_idle_timeout_minutes: 10,
+      base_rpm: 35,
+      rpm_sticky_buffer: 8,
+      window_cost_limit: 40,
+      window_cost_sticky_reserve: 10
+    }
+    const oldMax20 = {
+      priority: 1,
+      concurrency: 8,
+      load_factor: 15,
+      enable_tls_fingerprint: true,
+      max_sessions: 6, // edited by the admin
+      session_idle_timeout_minutes: 10,
+      base_rpm: 80,
+      rpm_sticky_buffer: 15,
+      window_cost_limit: 0,
+      window_cost_sticky_reserve: 10
+    }
+    globalThis.localStorage?.setItem(
+      LEGACY_V2_ACCOUNT_TIER_STORAGE_KEY,
+      JSON.stringify({ anthropic: { warmup: oldWarmup, max20: oldMax20 } })
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="preset-card-warmup"]').trigger('click')
+    expect((wrapper.get('[data-testid="editor-concurrency"]').element as HTMLInputElement).value).toBe('2')
+    await wrapper.get('[data-testid="preset-card-max20"]').trigger('click')
+    expect((wrapper.get('[data-testid="editor-max-sessions"]').element as HTMLInputElement).value).toBe('6')
+    expect((wrapper.get('[data-testid="editor-window-cost"]').element as HTMLInputElement).value).toBe('180')
+
+    await wrapper.get('[data-testid="save-preset-template"]').trigger('click')
+    expect(JSON.parse(globalThis.localStorage!.getItem(ACCOUNT_TIER_STORAGE_KEY)!)).toEqual({
+      anthropic: { max20: { max_sessions: 6 } }
+    })
+  })
+
+  it('warns about internally inconsistent edits', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="preset-warnings"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="editor-sticky-buffer"]').setValue('90')
+    await wrapper.get('[data-testid="editor-load-factor"]').setValue('4')
+    const text = wrapper.get('[data-testid="preset-warnings"]').text()
+    expect(text).toContain('warnings.bufferNotBelowRpm')
+    expect(text).toContain('warnings.loadBelowConcurrency')
   })
 })
