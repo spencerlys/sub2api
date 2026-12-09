@@ -400,7 +400,12 @@ export default {
       claudeCode: 'Claude Code · Claude 5.5',
       claudeCodeDesc: '主模型 Sonnet 5.5 High · Opus 5.5 High · 快速槽位 Sonnet 5.5 Low',
       geminiCli: 'Gemini CLI · Gemini 4',
-      geminiCliDesc: '导入至 Gemini CLI（默认 gemini-4-neon-high）'
+      geminiCliDesc: '导入至 Gemini CLI（默认 gemini-4-neon-high）',
+      transportTitle: '选择 Codex 传输方式',
+      codexHttp: 'Codex CLI (HTTP)',
+      codexHttpDesc: '使用 HTTP 流式传输',
+      codexWebSocket: 'Codex CLI (WebSocket)',
+      codexWebSocketDesc: '需要网关及所用反向代理支持 WebSocket'
     },
     // 配额和有效期
     quotaLimit: '额度限制',
@@ -634,7 +639,8 @@ export default {
       zhipu: '智谱 GLM',
       deepseek: 'DeepSeek',
       minimax: 'MiniMax',
-      opencode_go: 'OpenCode'
+      opencode_go: 'OpenCode',
+      ollama_cloud: 'Ollama Cloud'
     },
     // 检查模式（监控条目的工作方式）
     checkMode: {

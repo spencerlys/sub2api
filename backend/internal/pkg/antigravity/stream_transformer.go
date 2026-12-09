@@ -34,6 +34,10 @@ type StreamingProcessor struct {
 	webSearchQueries  []string
 	groundingChunks   []GeminiGroundingChunk
 	usageMapHook      UsageMapHook
+	// thinkingSignaturePrefix 加在 thinking 块签名前；tool_use 的签名不加。
+	thinkingSignaturePrefix string
+	// dropTextSignatures 见 ResponseTransformOptions.DropTextSignatures。
+	dropTextSignatures bool
 
 	// 累计 usage
 	inputTokens       int
@@ -55,6 +59,18 @@ func NewStreamingProcessor(originalModel string) *StreamingProcessor {
 		blockType:     BlockTypeNone,
 		originalModel: originalModel,
 	}
+}
+
+// SetThinkingSignaturePrefix sets a prefix for the signatures of thinking blocks.
+// tool_use signatures are not changed. An empty prefix keeps the output unchanged.
+func (p *StreamingProcessor) SetThinkingSignaturePrefix(prefix string) {
+	p.thinkingSignaturePrefix = prefix
+}
+
+// SetDropTextSignatures drops the signatures of text parts, so no empty thinking
+// block is emitted to carry them. Thinking and tool_use signatures are kept.
+func (p *StreamingProcessor) SetDropTextSignatures(drop bool) {
+	p.dropTextSignatures = drop
 }
 
 // SetUsageMapHook sets an optional hook that modifies usage maps before they are emitted.
@@ -274,12 +290,13 @@ func (p *StreamingProcessor) processPart(part *GeminiPart) []byte {
 	}
 
 	// 2. Text 处理
-	// 流式响应可能把签名单独放在一个空 text part 里回传，见
-	// https://docs.cloud.google.com/vertex-ai/generative-ai/docs/thought-signatures
-	if part.Text != "" || part.Thought || (signature != "" && part.InlineData == nil) {
+	if part.Text != "" || part.Thought {
 		if part.Thought {
 			_, _ = result.Write(p.processThinking(part.Text, signature))
 		} else {
+			if p.dropTextSignatures {
+				signature = ""
+			}
 			_, _ = result.Write(p.processText(part.Text, signature))
 		}
 	}
@@ -464,7 +481,7 @@ func (p *StreamingProcessor) endBlock() []byte {
 	// Thinking 块结束时发送暂存的签名
 	if p.blockType == BlockTypeThinking && p.pendingSignature != "" {
 		_, _ = result.Write(p.emitDelta("signature_delta", map[string]any{
-			"signature": p.pendingSignature,
+			"signature": p.thinkingSignaturePrefix + p.pendingSignature,
 		}))
 		p.pendingSignature = ""
 	}
@@ -513,7 +530,7 @@ func (p *StreamingProcessor) emitEmptyThinkingWithSignature(signature string) []
 		"thinking": "",
 	}))
 	_, _ = result.Write(p.emitDelta("signature_delta", map[string]any{
-		"signature": signature,
+		"signature": p.thinkingSignaturePrefix + signature,
 	}))
 	_, _ = result.Write(p.endBlock())
 

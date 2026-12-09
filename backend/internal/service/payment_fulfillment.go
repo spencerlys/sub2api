@@ -195,15 +195,13 @@ func expectedNotificationProviderKey(registry *payment.Registry, orderPaymentTyp
 func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, tradeNo string, paid float64, pk string) error {
 	previousStatus := o.Status
 	now := time.Now()
-	grace := now.Add(-paymentGraceMinutes * time.Minute)
-	payable := paymentorder.Or(
-		paymentorder.StatusEQ(OrderStatusPending),
-		paymentorder.StatusEQ(OrderStatusCancelled),
-		paymentorder.And(
-			paymentorder.StatusEQ(OrderStatusExpired),
-			paymentorder.UpdatedAtGTE(grace),
-		),
-	)
+	// A verified success notification means the money has already moved, so
+	// an expired order is recovered no matter how long ago it expired, the
+	// same as a cancelled one. Gateways such as EasyPay keep the hosted
+	// cashier open after our local expiry, so late payments are normal.
+	payable := paymentorder.StatusIn(OrderStatusPending, OrderStatusCancelled, OrderStatusExpired)
+	// SHOP01 keeps its own notify window: a closed order is only recovered
+	// inside it, later payments go to manual handling (shop01AlreadyProcessed).
 	shop01 := isShop01Order(o)
 	if shop01 {
 		payable = shop01PayableStatus(o, now)
@@ -249,18 +247,6 @@ func (s *PaymentService) alreadyProcessed(ctx context.Context, o *dbent.PaymentO
 		return nil
 	case OrderStatusFailed, OrderStatusPaid, OrderStatusRecharging:
 		return s.executeFulfillment(ctx, o.ID)
-	case OrderStatusExpired:
-		slog.Warn("webhook payment success for expired order beyond grace period",
-			"orderID", o.ID,
-			"status", cur.Status,
-			"updatedAt", cur.UpdatedAt,
-		)
-		s.writeAuditLog(ctx, o.ID, "PAYMENT_AFTER_EXPIRY", "system", map[string]any{
-			"status":    cur.Status,
-			"updatedAt": cur.UpdatedAt,
-			"reason":    "payment arrived after expiry grace period",
-		})
-		return nil
 	default:
 		return nil
 	}

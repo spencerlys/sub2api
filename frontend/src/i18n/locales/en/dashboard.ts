@@ -396,6 +396,11 @@ export default {
       claudeCodeDesc: 'Sonnet 5.5 High default · Opus 5.5 High · Sonnet 5.5 Low for Haiku',
       geminiCli: 'Gemini CLI · Gemini 4',
       geminiCliDesc: 'Import to Gemini CLI (defaults to gemini-4-neon-high)',
+      transportTitle: 'Select Codex Transport',
+      codexHttp: 'Codex CLI (HTTP)',
+      codexHttpDesc: 'Use HTTP streaming',
+      codexWebSocket: 'Codex CLI (WebSocket)',
+      codexWebSocketDesc: 'Requires WebSocket support on the gateway and any reverse proxy',
     },
     // Quota and expiration
     quotaLimit: 'Quota Limit',
@@ -629,7 +634,8 @@ export default {
       zhipu: 'Zhipu GLM',
       deepseek: 'DeepSeek',
       minimax: 'MiniMax',
-      opencode_go: 'OpenCode'
+      opencode_go: 'OpenCode',
+      ollama_cloud: 'Ollama Cloud'
     },
     // Check modes (how a monitor performs its checks)
     checkMode: {
