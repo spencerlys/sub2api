@@ -405,6 +405,10 @@ func defaultAccountLoadFactor(platform, accountType string, credentials map[stri
 	if platform == PlatformGrok && accountType == AccountTypeOAuth {
 		return nil
 	}
+	if isAnthropicSubscriptionAccount(platform, accountType) {
+		v := newAnthropicSubscriptionLoadFactor
+		return &v
+	}
 	if isAntigravityOAuthAccount(platform, accountType) {
 		v := antigravityOAuthDefaultLoadFactor
 		return &v
@@ -418,6 +422,9 @@ func defaultAccountLoadFactor(platform, accountType string, credentials map[stri
 }
 
 func defaultAccountPriority(platform, accountType string, credentials map[string]any) int {
+	if isAnthropicSubscriptionAccount(platform, accountType) {
+		return newAnthropicSubscriptionPriority
+	}
 	if isSubscriptionTierAccount(platform, accountType, credentials) {
 		return 1
 	}
@@ -437,19 +444,26 @@ func isNonPositiveExtraNumber(v any) bool {
 	}
 }
 
-// applyOptimalAccountCreateDefaults ensures every newly created account (whether via
-// UI, direct Admin API, BatchCreate, OAuth/SSO/Codex import, or CRS sync) starts
-// with Max 20x / Ultra 20x primary subscription or Tier-2 commercial overflow defaults
-// while respecting explicit opt-outs (false / 0).
+// applyOptimalAccountCreateDefaults fills the settings a newly created account (whether
+// via UI, direct Admin API, BatchCreate, data import, OAuth/SSO/Codex import, or CRS
+// sync) was created without, while respecting explicit values and opt-outs (false / 0).
+// Anthropic OAuth / setup-token accounts start on the Pro tier (see
+// anthropic_new_account_defaults.go); other subscription logins on the 20x
+// subscription values; pay-as-you-go keys on the Tier-2 overflow values.
 func applyOptimalAccountCreateDefaults(account *Account, fillDefaultLoadFactor bool) {
 	if account == nil {
 		return
 	}
+	isAnthropicSubscription := isAnthropicSubscriptionAccount(account.Platform, account.Type)
 	if account.Priority <= 0 {
 		account.Priority = defaultAccountPriority(account.Platform, account.Type, account.Credentials)
 	}
 	if account.Concurrency <= 0 {
-		account.Concurrency = normalizeAccountConcurrency(account.Platform, account.Type, account.Credentials, account.Concurrency)
+		if isAnthropicSubscription {
+			account.Concurrency = newAnthropicSubscriptionConcurrency
+		} else {
+			account.Concurrency = normalizeAccountConcurrency(account.Platform, account.Type, account.Credentials, account.Concurrency)
+		}
 	}
 	if fillDefaultLoadFactor && account.LoadFactor == nil {
 		account.LoadFactor = defaultAccountLoadFactor(account.Platform, account.Type, account.Credentials)
@@ -464,31 +478,41 @@ func applyOptimalAccountCreateDefaults(account *Account, fillDefaultLoadFactor b
 			account.Extra["enable_tls_fingerprint"] = true
 		}
 	}
-	if account.Platform == PlatformAnthropic && (account.Type == AccountTypeOAuth || account.Type == AccountTypeSetupToken) {
+	if isAnthropicSubscription {
 		if _, exists := account.Extra["session_id_masking_enabled"]; !exists {
 			account.Extra["session_id_masking_enabled"] = true
 		}
 		if raw, exists := account.Extra["max_sessions"]; !exists {
-			account.Extra["max_sessions"] = 8
+			account.Extra["max_sessions"] = newAnthropicSubscriptionMaxSessions
 			if _, idleExists := account.Extra["session_idle_timeout_minutes"]; !idleExists {
-				account.Extra["session_idle_timeout_minutes"] = 10
+				account.Extra["session_idle_timeout_minutes"] = newAnthropicSubscriptionSessionIdleMinutes
 			}
 		} else if isNonPositiveExtraNumber(raw) {
 			delete(account.Extra, "max_sessions")
 			delete(account.Extra, "session_idle_timeout_minutes")
 		}
 		if raw, exists := account.Extra["base_rpm"]; !exists {
-			account.Extra["base_rpm"] = 80
+			account.Extra["base_rpm"] = newAnthropicSubscriptionBaseRPM
 			if _, stratExists := account.Extra["rpm_strategy"]; !stratExists {
 				account.Extra["rpm_strategy"] = "tiered"
 			}
 			if _, bufExists := account.Extra["rpm_sticky_buffer"]; !bufExists {
-				account.Extra["rpm_sticky_buffer"] = 15
+				account.Extra["rpm_sticky_buffer"] = newAnthropicSubscriptionRPMStickyBuffer
 			}
 		} else if isNonPositiveExtraNumber(raw) {
 			delete(account.Extra, "base_rpm")
 			delete(account.Extra, "rpm_strategy")
 			delete(account.Extra, "rpm_sticky_buffer")
+		}
+		if raw, exists := account.Extra["window_cost_limit"]; !exists {
+			account.Extra["window_cost_limit"] = newAnthropicSubscriptionWindowCostLimit
+			if _, reserveExists := account.Extra["window_cost_sticky_reserve"]; !reserveExists {
+				account.Extra["window_cost_sticky_reserve"] = newAnthropicSubscriptionWindowCostReserve
+			}
+		} else if isNonPositiveExtraNumber(raw) {
+			// 0 = no 5h cap; stored like the edit dialog stores a switched-off cap.
+			delete(account.Extra, "window_cost_limit")
+			delete(account.Extra, "window_cost_sticky_reserve")
 		}
 		if account.Credentials == nil {
 			account.Credentials = make(map[string]any)

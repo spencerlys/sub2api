@@ -8,31 +8,104 @@ import (
 )
 
 func TestCreateAccountAppliesOptimalDefaultsAcrossPlatforms(t *testing.T) {
-	t.Run("Anthropic OAuth gets Max 20x anti-ban defaults when omitted", func(t *testing.T) {
+	t.Run("Anthropic OAuth and setup-token start on the Pro tier when fields are omitted", func(t *testing.T) {
+		for _, accountType := range []string{AccountTypeOAuth, AccountTypeSetupToken} {
+			repo := &upstreamBillingProbeAccountRepo{}
+			svc := &adminServiceImpl{accountRepo: repo}
+
+			created, err := svc.CreateAccount(context.Background(), &CreateAccountInput{
+				Name:                 "claude-" + accountType,
+				Platform:             PlatformAnthropic,
+				Type:                 accountType,
+				Credentials:          map[string]any{"access_token": "tok"},
+				SkipDefaultGroupBind: true,
+			})
+			require.NoError(t, err, accountType)
+			require.Equal(t, 2, created.Priority, accountType)
+			require.Equal(t, 2, created.Concurrency, accountType)
+			require.NotNil(t, created.LoadFactor, accountType)
+			require.Equal(t, 3, *created.LoadFactor, accountType)
+			require.True(t, created.AutoPauseOnExpired)
+			require.Equal(t, true, created.Extra["enable_tls_fingerprint"])
+			require.Equal(t, true, created.Extra["session_id_masking_enabled"])
+			require.Equal(t, 2, created.Extra["max_sessions"])
+			require.Equal(t, 10, created.Extra["session_idle_timeout_minutes"])
+			require.Equal(t, 25, created.Extra["base_rpm"])
+			require.Equal(t, "tiered", created.Extra["rpm_strategy"])
+			require.Equal(t, 5, created.Extra["rpm_sticky_buffer"])
+			require.Equal(t, 10, created.Extra["window_cost_limit"])
+			require.Equal(t, 3, created.Extra["window_cost_sticky_reserve"])
+			require.Equal(t, true, created.Credentials["intercept_warmup_requests"])
+			// The scheduler reads the same values back.
+			require.Equal(t, 2, created.GetMaxSessions())
+			require.Equal(t, 25, created.GetBaseRPM())
+			require.Equal(t, 10.0, created.GetWindowCostLimit())
+			require.Equal(t, 3.0, created.GetWindowCostStickyReserve())
+		}
+	})
+
+	t.Run("Anthropic OAuth keeps explicit values from the caller", func(t *testing.T) {
+		repo := &upstreamBillingProbeAccountRepo{}
+		svc := &adminServiceImpl{accountRepo: repo}
+		loadFactor := 8
+
+		// Max 5x values sent explicitly, as JSON numbers arrive (float64).
+		created, err := svc.CreateAccount(context.Background(), &CreateAccountInput{
+			Name:        "claude-max5",
+			Platform:    PlatformAnthropic,
+			Type:        AccountTypeOAuth,
+			Concurrency: 5,
+			Priority:    1,
+			LoadFactor:  &loadFactor,
+			Credentials: map[string]any{"access_token": "tok"},
+			Extra: map[string]any{
+				"max_sessions":                 float64(5),
+				"session_idle_timeout_minutes": float64(15),
+				"base_rpm":                     float64(50),
+				"rpm_strategy":                 "sticky_exempt",
+				"rpm_sticky_buffer":            float64(10),
+				"window_cost_limit":            float64(45),
+				"window_cost_sticky_reserve":   float64(10),
+			},
+			SkipDefaultGroupBind: true,
+		})
+		require.NoError(t, err)
+		require.Equal(t, 1, created.Priority)
+		require.Equal(t, 5, created.Concurrency)
+		require.NotNil(t, created.LoadFactor)
+		require.Equal(t, 8, *created.LoadFactor)
+		require.Equal(t, float64(5), created.Extra["max_sessions"])
+		require.Equal(t, float64(15), created.Extra["session_idle_timeout_minutes"])
+		require.Equal(t, float64(50), created.Extra["base_rpm"])
+		require.Equal(t, "sticky_exempt", created.Extra["rpm_strategy"])
+		require.Equal(t, float64(10), created.Extra["rpm_sticky_buffer"])
+		require.Equal(t, float64(45), created.Extra["window_cost_limit"])
+		require.Equal(t, float64(10), created.Extra["window_cost_sticky_reserve"])
+	})
+
+	t.Run("Anthropic OAuth fills only the fields left out", func(t *testing.T) {
 		repo := &upstreamBillingProbeAccountRepo{}
 		svc := &adminServiceImpl{accountRepo: repo}
 
 		created, err := svc.CreateAccount(context.Background(), &CreateAccountInput{
-			Name:                 "claude-oauth",
+			Name:                 "claude-partial",
 			Platform:             PlatformAnthropic,
-			Type:                 AccountTypeOAuth,
+			Type:                 AccountTypeSetupToken,
+			Concurrency:          4,
 			Credentials:          map[string]any{"access_token": "tok"},
+			Extra:                map[string]any{"base_rpm": float64(40), "window_cost_limit": float64(20)},
 			SkipDefaultGroupBind: true,
 		})
 		require.NoError(t, err)
-		require.Equal(t, 8, created.Concurrency)
-		require.NotNil(t, created.LoadFactor)
-		require.Equal(t, 15, *created.LoadFactor)
-		require.Equal(t, 1, created.Priority)
-		require.True(t, created.AutoPauseOnExpired)
-		require.Equal(t, true, created.Extra["enable_tls_fingerprint"])
-		require.Equal(t, true, created.Extra["session_id_masking_enabled"])
-		require.Equal(t, 8, created.Extra["max_sessions"])
-		require.Equal(t, 10, created.Extra["session_idle_timeout_minutes"])
-		require.Equal(t, 80, created.Extra["base_rpm"])
-		require.Equal(t, "tiered", created.Extra["rpm_strategy"])
-		require.Equal(t, 15, created.Extra["rpm_sticky_buffer"])
-		require.Equal(t, true, created.Credentials["intercept_warmup_requests"])
+		require.Equal(t, 4, created.Concurrency)
+		// An explicit concurrency without a load factor keeps falling back to concurrency.
+		require.Nil(t, created.LoadFactor)
+		require.Equal(t, 2, created.Priority)
+		require.Equal(t, 2, created.Extra["max_sessions"])
+		require.Equal(t, float64(40), created.Extra["base_rpm"])
+		require.NotContains(t, created.Extra, "rpm_sticky_buffer")
+		require.Equal(t, float64(20), created.Extra["window_cost_limit"])
+		require.NotContains(t, created.Extra, "window_cost_sticky_reserve")
 	})
 
 	t.Run("Anthropic OAuth respects explicit opt-outs", func(t *testing.T) {
@@ -40,13 +113,16 @@ func TestCreateAccountAppliesOptimalDefaultsAcrossPlatforms(t *testing.T) {
 		svc := &adminServiceImpl{accountRepo: repo}
 
 		created, err := svc.CreateAccount(context.Background(), &CreateAccountInput{
-			Name:                 "claude-oauth-optout",
-			Platform:             PlatformAnthropic,
-			Type:                 AccountTypeOAuth,
-			Concurrency:          3,
-			Priority:             50,
-			Credentials:          map[string]any{"access_token": "tok", "intercept_warmup_requests": false},
-			Extra:                map[string]any{"enable_tls_fingerprint": false, "session_id_masking_enabled": false, "max_sessions": 0, "base_rpm": 0},
+			Name:        "claude-oauth-optout",
+			Platform:    PlatformAnthropic,
+			Type:        AccountTypeOAuth,
+			Concurrency: 3,
+			Priority:    50,
+			Credentials: map[string]any{"access_token": "tok", "intercept_warmup_requests": false},
+			Extra: map[string]any{
+				"enable_tls_fingerprint": false, "session_id_masking_enabled": false,
+				"max_sessions": 0, "base_rpm": 0, "window_cost_limit": float64(0),
+			},
 			SkipDefaultGroupBind: true,
 		})
 		require.NoError(t, err)
@@ -57,7 +133,45 @@ func TestCreateAccountAppliesOptimalDefaultsAcrossPlatforms(t *testing.T) {
 		require.Equal(t, false, created.Extra["session_id_masking_enabled"])
 		require.NotContains(t, created.Extra, "max_sessions")
 		require.NotContains(t, created.Extra, "base_rpm")
+		require.NotContains(t, created.Extra, "window_cost_limit")
+		require.NotContains(t, created.Extra, "window_cost_sticky_reserve")
+		require.Zero(t, created.GetWindowCostLimit())
 		require.Equal(t, false, created.Credentials["intercept_warmup_requests"])
+	})
+
+	t.Run("Other Anthropic types and OpenAI OAuth keep their defaults and get no 5h cap", func(t *testing.T) {
+		repo := &upstreamBillingProbeAccountRepo{}
+		svc := &adminServiceImpl{accountRepo: repo}
+
+		apiKeyAcc, err := svc.CreateAccount(context.Background(), &CreateAccountInput{
+			Name:                 "claude-console",
+			Platform:             PlatformAnthropic,
+			Type:                 AccountTypeAPIKey,
+			Credentials:          map[string]any{"api_key": "sk-ant-test"},
+			SkipDefaultGroupBind: true,
+		})
+		require.NoError(t, err)
+		require.Equal(t, 30, apiKeyAcc.Concurrency)
+		require.Equal(t, 60, *apiKeyAcc.LoadFactor)
+		require.Equal(t, 2, apiKeyAcc.Priority)
+		for _, key := range []string{"max_sessions", "base_rpm", "window_cost_limit"} {
+			require.NotContains(t, apiKeyAcc.Extra, key)
+		}
+
+		openAIAcc, err := svc.CreateAccount(context.Background(), &CreateAccountInput{
+			Name:                 "openai-oauth",
+			Platform:             PlatformOpenAI,
+			Type:                 AccountTypeOAuth,
+			Credentials:          map[string]any{"access_token": "tok"},
+			SkipDefaultGroupBind: true,
+		})
+		require.NoError(t, err)
+		require.Equal(t, 8, openAIAcc.Concurrency)
+		require.Equal(t, 15, *openAIAcc.LoadFactor)
+		require.Equal(t, 1, openAIAcc.Priority)
+		for _, key := range []string{"max_sessions", "base_rpm", "window_cost_limit"} {
+			require.NotContains(t, openAIAcc.Extra, key)
+		}
 	})
 
 	t.Run("Bedrock stays excluded from TLS fingerprint and defaults to Tier-2 overflow", func(t *testing.T) {
