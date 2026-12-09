@@ -420,7 +420,7 @@ func TestAccountHealthService_ExcludeInternalUsage(t *testing.T) {
 	require.InDelta(t, 9, *ex.Cost, 1e-12)
 	require.Len(t, report.Excluded, 5)
 
-	// 所有者同样可以排除，但报表中不出现名单或任何用户身份。
+	// 所有者的报表同样排除（见 TestAccountHealthService_OwnerAlwaysExcludesInternalUsage），且不出现名单或任何用户身份。
 	ownerCtx := adminaccess.WithPrincipal(context.Background(), &adminaccess.Principal{OwnerUserID: 7, Policy: adminaccess.OwnerPolicy()})
 	repo.accounts = repo.accounts[:1]
 	report, err = svc.GetAccountHealth(ownerCtx, AccountHealthQuery{IncludeWindows: true, ExcludeInternal: true})
@@ -439,6 +439,56 @@ func TestAccountHealthService_ExcludeInternalUsage(t *testing.T) {
 	require.Equal(t, AccountHealthInternalUsage{}, report.InternalUsage)
 	require.Empty(t, repo.windowExcl)
 	require.Nil(t, report.Excluded)
+}
+
+// 所有者无法计入内部用量：无论是否传 ExcludeInternal，三个聚合都收到名单，展示值只含保留部分；
+// 报表不含名单、不提供开关（Available=false），名单接口对所有者拒绝。管理员不传则不排除。
+func TestAccountHealthService_OwnerAlwaysExcludesInternalUsage(t *testing.T) {
+	ownerID := int64(7)
+	internal := []int64{987654321, 987654322}
+	repo := &accountHealthRepoStub{
+		accounts: []Account{{ID: 1, Name: "owned", Status: StatusActive, OwnerUserID: &ownerID}},
+		usage:    map[int64]*AccountHealthUsage{1: {RequestsOK: 10, OfficialCost: 2}},
+		windows: map[int64]*AccountHealthWindowUsage{
+			1: {
+				Kept:     map[string]AccountHealthWindowSums{"7d": {Requests: 10, OfficialCost: 2, Earnings: 0.9}},
+				Excluded: map[string]AccountHealthWindowSums{"7d": {Requests: 90, OfficialCost: 18, Earnings: 6}},
+			},
+		},
+		labels: map[int64]OwnerIdentity{987654321: {UserID: 987654321, Email: "ops@example.com"}},
+	}
+	settings := &accountHealthSettingsStub{values: map[string]string{SettingKeyAccountHealthInternalUserIDs: "[987654321, 987654322]"}}
+	svc := newAccountHealthTestService(repo, settings)
+	ownerCtx := adminaccess.WithPrincipal(context.Background(), &adminaccess.Principal{OwnerUserID: ownerID, Policy: adminaccess.OwnerPolicy()})
+
+	for _, asked := range []bool{false, true} {
+		repo.usageExcl, repo.errorExcl, repo.windowExcl = nil, nil, nil
+		report, err := svc.GetAccountHealth(ownerCtx, AccountHealthQuery{IncludeWindows: true, ExcludeInternal: asked})
+		require.NoError(t, err, "exclude_internal=%v", asked)
+		require.Equal(t, internal, repo.usageExcl, "exclude_internal=%v", asked)
+		require.Equal(t, internal, repo.errorExcl, "exclude_internal=%v", asked)
+		require.Equal(t, internal, repo.windowExcl, "exclude_internal=%v", asked)
+		require.Equal(t, AccountHealthInternalUsage{Available: false, Excluded: true}, report.InternalUsage, "owners get no switch")
+		w := report.Items[0].Windows["7d"]
+		require.EqualValues(t, 10, w.Requests, "internal requests never reach an owner's figures")
+		require.InDelta(t, 2, w.OfficialCost, 1e-12)
+		raw, err := json.Marshal(report)
+		require.NoError(t, err)
+		require.NotContains(t, string(raw), "98765432")
+		require.NotContains(t, string(raw), "ops@example.com")
+		require.NotContains(t, string(raw), `"user_ids"`)
+	}
+
+	_, err := svc.GetInternalUsers(ownerCtx)
+	require.ErrorIs(t, err, ErrAccountHealthInternalUsersForbidden)
+	require.Empty(t, repo.labelCalls, "owner requests never look up the internal users")
+
+	// 管理员：不传则包含全部用量，开关可用。
+	report, err := svc.GetAccountHealth(context.Background(), AccountHealthQuery{IncludeWindows: true})
+	require.NoError(t, err)
+	require.Empty(t, repo.windowExcl)
+	require.Equal(t, AccountHealthInternalUsage{Available: true, Excluded: false}, report.InternalUsage)
+	require.EqualValues(t, 100, report.Items[0].Windows["7d"].Requests)
 }
 
 func TestParseAccountHealthInternalUserIDs(t *testing.T) {

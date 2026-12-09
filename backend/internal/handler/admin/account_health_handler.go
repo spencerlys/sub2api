@@ -42,9 +42,10 @@ func parseOptionalBool(c *gin.Context, name string) (bool, bool) {
 // GET /api/v1/admin/accounts/health?range=1h|1d|24h|7d[&owner_user_id=][&exclude_internal=true][&windows=true]
 //   - range：明细窗口（错误分类、百分位、最近成功/错误及原有顶层字段），默认 24h；
 //   - windows=true：附带今天/24h/7d/14d/30d 用量矩阵（一次条件聚合）；
-//   - exclude_internal=true：排除管理员配置的内部用户的用量与错误；缺省不排除（保持原有口径）。
+//   - exclude_internal=true：排除管理员配置的内部用户的用量与错误；管理员缺省不排除（保持原有口径）。
 //
 // 所有者只能看到本人账户；owner_user_id 仅供管理员筛选，所有者传入他人 ID 一律拒绝。
+// 所有者的报表总是排除内部用量（由服务层强制，exclude_internal 对所有者无效）。
 // 内部用户名单从不经此接口传入或返回。
 func (h *AccountHandler) GetHealth(c *gin.Context) {
 	if h.accountHealth == nil {

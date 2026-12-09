@@ -138,7 +138,8 @@ func TestAccountHealthHandler_UnavailableWithoutService(t *testing.T) {
 	require.Equal(t, http.StatusServiceUnavailable, accountHealthCall(router, "").Code)
 }
 
-// 所有者只能开关排除，不能经健康接口传入或读取名单；名单接口本身对所有者不在准入目录中。
+// 所有者不能经健康接口传入或读取名单；名单接口本身对所有者不在准入目录中。
+// exclude_internal=false 对所有者照常受理（部署中的旧前端会发送），由服务层按所有者上下文强制排除。
 func TestAccountHealthHandler_OwnerCannotInfluenceInternalUsers(t *testing.T) {
 	reader := &accountHealthReaderStub{}
 	router := newAccountHealthRouter(7, reader)
@@ -146,6 +147,9 @@ func TestAccountHealthHandler_OwnerCannotInfluenceInternalUsers(t *testing.T) {
 	require.Equal(t, http.StatusOK, accountHealthCall(router, "?exclude_internal=true&internal_user_ids=7&user_ids=7").Code)
 	require.True(t, reader.query.ExcludeInternal)
 	require.EqualValues(t, 7, reader.ctxOwner)
+
+	require.Equal(t, http.StatusOK, accountHealthCall(router, "?exclude_internal=false").Code)
+	require.EqualValues(t, 7, reader.ctxOwner, "the service sees the owner principal and forces the exclusion")
 
 	for _, method := range []string{http.MethodGet, http.MethodPut} {
 		require.False(t, adminaccess.RouteAllowed(adminaccess.OwnerPolicy(), method, "/api/v1/admin/settings/account-health-internal-users"), method)

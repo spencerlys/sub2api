@@ -209,7 +209,8 @@ type AccountHealthWindowSpan struct {
 
 // AccountHealthInternalUsage 内部用量排除状态。名单本身从不出现在报表中。
 type AccountHealthInternalUsage struct {
-	// Available 已配置内部用户名单（为空时开关不可用）。
+	// Available 排除开关可用：管理员请求且已配置内部用户名单。
+	// 所有者请求恒为 false——所有者的报表总是排除内部用量，没有开关可用。
 	Available bool `json:"available"`
 	// Excluded 本次报表是否已排除内部用量（用量、金额、错误同一口径）。
 	Excluded bool `json:"excluded"`
@@ -237,6 +238,7 @@ type AccountHealthQuery struct {
 	// OwnerUserID 管理员按所有者筛选；所有者请求一律改写为本人。
 	OwnerUserID *int64
 	// ExcludeInternal 排除内部用户（名单见 SettingKeyAccountHealthInternalUserIDs）的用量与错误。
+	// 只对管理员生效；所有者请求一律排除，忽略此值。
 	ExcludeInternal bool
 	// IncludeWindows 返回今天/24h/7d/14d/30d 用量矩阵。
 	IncludeWindows bool
@@ -305,7 +307,8 @@ func AccountHealthErrorRate(ok, errs int64) float64 {
 }
 
 // GetAccountHealth 汇总账户的健康指标：明细窗口的成功与错误各一次分组聚合，矩阵窗口一次条件聚合，
-// 均不按账户或窗口逐个查询。所有者请求一律限定为本人账户，忽略传入的 OwnerUserID。
+// 均不按账户或窗口逐个查询。所有者请求一律限定为本人账户，忽略传入的 OwnerUserID；
+// 也一律排除内部用量，忽略传入的 ExcludeInternal。
 func (s *AccountHealthService) GetAccountHealth(ctx context.Context, q AccountHealthQuery) (*AccountHealthReport, error) {
 	key, err := ParseAccountHealthRange(q.Range)
 	if err != nil {
@@ -324,15 +327,20 @@ func (s *AccountHealthService) GetAccountHealth(ctx context.Context, q AccountHe
 	if err != nil {
 		return nil, err
 	}
+	// 所有者看到的用量从不含站点内部用户的请求，无论客户端传什么；排除开关只给管理员。
+	excludeInternal := q.ExcludeInternal || ownerRequest
 	var exclude []int64
-	if q.ExcludeInternal && len(internalIDs) > 0 {
+	if excludeInternal && len(internalIDs) > 0 {
 		exclude = internalIDs
 	}
 
 	report := &AccountHealthReport{
 		Range: key, StartTime: start, EndTime: end, Items: []AccountHealthItem{},
-		Timezone:      loc.String(),
-		InternalUsage: AccountHealthInternalUsage{Available: len(internalIDs) > 0, Excluded: len(exclude) > 0},
+		Timezone: loc.String(),
+		InternalUsage: AccountHealthInternalUsage{
+			Available: len(internalIDs) > 0 && !ownerRequest,
+			Excluded:  len(exclude) > 0,
+		},
 	}
 	var bounds []AccountHealthWindowBound
 	if q.IncludeWindows {
