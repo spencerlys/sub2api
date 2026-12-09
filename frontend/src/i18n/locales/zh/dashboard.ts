@@ -196,64 +196,86 @@ export default {
         note: 'System One 不支持流式请求，也不兼容 Chat Completions、Responses、Claude Code 或 Codex 客户端。'
       },
       antigravity: {
-        description: '为 Antigravity 分组配置 API 访问。可用 Gemini 4 全系列（Carbon / Neon / Hydrogen）与 Claude 5.5。使用 Gemini 模型时推荐「Antigravity CLI」标签页。',
+        description: '为这个 Antigravity 密钥配置客户端。它可以使用 Gemini 4（Carbon / Neon / Hydrogen）和 Claude 5.5。只用 Gemini 模型时「Antigravity CLI」标签页最简单；Claude Code 两种模型都能用。',
         claudeCode: 'Claude Code',
         geminiCli: 'Gemini CLI',
         modelComment: '可选：gemini-4-carbon-high / gemini-4-neon-xhigh / gemini-4-hydrogen-high / gemini-3.1-flash-image',
-        claudeNote:
-          'Claude Code 在此分组上经常被上游限流（429）。使用 Gemini 4 时建议改用「Antigravity CLI」或「Gemini CLI」标签页。在 Claude Code 内可用 /model gemini-4-neon-high（或 gemini-4-carbon-high / gemini-4-hydrogen-high）切换，或使用下方 Gemini 4 settings.json 预设。',
-        gemini4SettingsTitle: '~/.claude/settings.json（Gemini 4 全家桶预设 · 推荐）',
-        gemini4SettingsHint: '将 Claude Code 主模型设为 Gemini 4 Neon High、Opus/Plan 设为 Carbon High、Haiku 快速子代理设为 Hydrogen Low；会话内仍可用 /model 切任意型号。',
-        ccSwitchModelsTitle: 'Gemini 4 全系列模型 ID（可在 CC Switch「获取模型列表」或 Claude Code /model 中选用）',
-        ccSwitchModelsHint: '一键导入已自动填好四槽位；手动配置时也可点击 CC Switch 的「获取模型列表」直接下拉选择。',
+        claudeNote: '上面的配置为 Claude Code 的每个模型档位都指定了模型（见上方表格），所以 /model fable、/model opus、/model sonnet、/model haiku 都会留在本密钥可用的模型上。后台任务使用 Haiku 那一行。本密钥上的 Claude 5.5 经常被上游限流（429），Gemini 4 通常不会。',
+        ccSwitchFableTitle: '仅手动添加时需要：Fable 档位的额外一行',
+        ccSwitchFableHint: 'CC Switch 的表单只有默认、Haiku、Sonnet、Opus 模型的输入框，没有 Fable。手动添加供应商时，请把这一行粘贴到供应商的 env JSON 里。上方的一键导入按钮会自动加上。',
         ccSwitchQuickImport: {
-          title: '一键导入到 CC Switch（自动配好地址 + 槽位模型 + 余额查询）',
-          description: '点击下方按钮即可自动唤起 CC Switch 并填入 /antigravity 专用地址与推荐模型槽位，无需手动填写：',
-          gemini4Btn: '一键导入：Claude Code · Gemini 4 全家桶（推荐）',
-          claude55Btn: '一键导入：Claude Code · Claude 5.5 组合'
+          title: '一键导入到 CC Switch',
+          description: '点击后会打开 CC Switch，并自动填好 /antigravity 地址、你的密钥、余额查询，以及下方表格中的全部模型档位。',
+          gemini4Btn: '一键导入：Claude Code · Gemini 4（推荐）',
+          claude55Btn: '一键导入：Claude Code · Claude 5.5'
         },
-        geminiNote:
-          '注意区分路径：Gemini CLI 会自动拼接 /v1beta，因此上方 GOOGLE_GEMINI_BASE_URL 不要加 /v1beta；若使用 Google SDK / REST 直调，请使用下方的 /antigravity/v1beta 地址。',
-        v1betaTitle: 'Google GenAI SDK / 第三方 Gemini 原生客户端（需带 /v1beta）',
-        v1betaHint: '生图（gemini-3.1-flash-image）或 REST 直调请拼在此路径后；与 /v1beta 相比，/antigravity/v1beta 额外锁定只走 Antigravity 节点防串台。',
+        slots: {
+          title: 'Claude 各模型档位实际使用的模型',
+          description: 'Claude Code 有一个默认模型和四个档位。这里为每个档位都填好了模型，用 /model 切换时不会发出本密钥无法使用的模型。选择一个预设，下方命令会随之变化。',
+          ccSwitchDescription: '每个导入按钮在 CC Switch 中设置的模型。导入后仍可在 CC Switch 里修改任意档位。',
+          desktopDescription: '下方可选的 Gemini 4 配置文件在 Claude Desktop 中设置的模型。不导入时，Claude Desktop 会自动列出本密钥的 Claude 模型。',
+          presetLabel: '模型预设',
+          tierColumn: 'Claude 档位',
+          preset: {
+            gemini4: 'Gemini 4',
+            claude55: 'Claude 5.5'
+          },
+          tiers: {
+            model: '默认模型',
+            fable: 'Fable',
+            opus: 'Opus（含计划模式）',
+            sonnet: 'Sonnet',
+            haiku: 'Haiku（含后台任务）'
+          }
+        },
+        desktopGemini4: {
+          step: '可选：如需在 Claude Desktop 中使用 Gemini 4，把下方 JSON 保存为以 .json 结尾的文件，然后在「Configure Third-Party Inference」窗口右上角的配置菜单中选择「Import configuration…」，选中该文件并点击「Apply Changes」。之后每个 Gemini 4 模型会分别代替一个 Claude 档位。',
+          title: '可选：带 Gemini 4 的 Claude Desktop 配置文件（用于 Import configuration…）',
+          hint: '文件中以明文包含你的 API Key，导入后请删除。需要 Claude Desktop 4.29 或更高版本。该列表会替换 Claude Desktop 自动发现的模型；如需恢复 Claude 模型，重新导入不含 inferenceModels 的配置即可。'
+        },
+        geminiNote: 'Gemini CLI 会自动在地址后加上 /v1beta，所以第一段命令中的地址不带 /v1beta。只有 Google SDK 和 REST 直接调用才使用下方的 /antigravity/v1beta 地址。',
+        v1betaTitle: 'Google GenAI SDK / Gemini 原生 REST 客户端（带 /v1beta）',
+        v1betaHint: '仅用于不会自动添加 /v1beta 的 SDK 和 REST 客户端，例如用 gemini-3.1-flash-image 生成图片。',
         geminiSteps: {
-          cliNoV1beta: '终端 Gemini CLI：使用下方第一段命令，地址末尾【不要】加 /v1beta（CLI 内部会自动拼接 /v1beta/models/...，多加会报 404）。',
-          sdkWithV1beta: 'Google GenAI SDK / Cherry Studio（Gemini 模式）/ 原生生图 REST：使用下方第二个带 /v1beta 的专用地址（支持 Gemini 4 全系列与 gemini-3.1-flash-image）。'
+          cliNoV1beta: 'Gemini CLI：运行下方第一段命令。地址不带 /v1beta，因为 Gemini CLI 会自己加上 /v1beta/models/...；重复添加会导致 404。',
+          sdkWithV1beta: 'Google GenAI SDK、Cherry Studio（Gemini 模式）或 REST 直接调用：使用下方第二个以 /antigravity/v1beta 结尾的地址。'
         },
         cli: {
-          description: '可以：你可以用 Google 官方的 Antigravity CLI（agy）代替 Claude Code。CLI 官方支持「自定义 Gemini 兼容端点 + API Key」，可直接连接本网关。仅支持 Gemini 模型。',
+          description: '使用 Google 官方的 Antigravity CLI（agy）配合本密钥。CLI 官方支持「API Key + 自定义 Gemini 兼容地址」，可以直接连接本网关。仅支持 Gemini 模型。',
           installLink: 'Antigravity CLI 官方安装文档',
-          settingsHint: '必填。只设置 GEMINI_API_KEY 不会生效，CLI 只有在 modelProvider 为 "gemini" 时才使用 Key。删除此项即恢复 Google 登录。',
-          envHint: 'Base URL 填 /antigravity 根地址，【不要】加 /v1beta（CLI 会自行拼接 /v1beta/models/...）。写入 shell 配置文件可永久生效。',
+          installTitle: '安装 Antigravity CLI（官方安装脚本）',
+          settingsHint: '必填。只有 modelProvider 为 "gemini" 时 CLI 才会使用 API Key，单独设置 GEMINI_API_KEY 不起作用。删除这一行即可恢复 Google 登录。',
+          envHint: '地址填 /antigravity 根地址，不要加 /v1beta，CLI 会自己加上 /v1beta/models/...。把这几行写入 shell 配置文件即可长期生效。',
           runTitle: '启动 CLI',
-          modelHint: '其他模型：gemini-4-neon-xhigh、gemini-4-carbon-high、gemini-4-hydrogen-high、gemini-4-hydrogen-low。CLI 内可用 /model 切换；运行 agy models 查看可用模型。',
-          note: '只有 Antigravity CLI 支持自定义端点；Antigravity 桌面端无法使用 API Key 或自定义地址，替代方案见「Antigravity 桌面端 / Cursor」标签页。',
+          modelHint: '其他模型：gemini-4-neon-xhigh、gemini-4-carbon-high、gemini-4-hydrogen-high、gemini-4-hydrogen-low。在 CLI 内可用 /model 切换。',
+          note: '配置文件和这两个变量会让 CLI 从 Google 登录切换为使用本密钥。Antigravity 桌面端请看「Antigravity 桌面端 / Cursor」标签页。',
           steps: {
-            install: '按 Google 官方安装文档安装 Antigravity CLI（agy）。',
-            settings: '按下方创建配置文件，将 modelProvider 设为 "gemini"。',
+            install: '用下方第一条命令安装 Antigravity CLI（agy），也可以按 Google 官方安装文档操作。',
+            settings: '按下方内容创建配置文件，把 modelProvider 设为 "gemini"，让 CLI 使用 API Key 而不是 Google 登录。',
             env: '将 GOOGLE_GEMINI_BASE_URL 设为下方 /antigravity 地址（不带 /v1beta），GEMINI_API_KEY 设为本密钥。',
-            run: '使用 Gemini 4 模型启动 agy，例如 agy --model gemini-4-neon-high。',
-            geminiOnly: '通过自定义端点时 CLI 只使用 Gemini 协议，因此无法调用 Claude 5.5；需要 Claude 5.5 请使用「Claude Code」或 CC Switch 标签页。'
+            run: '用 Gemini 4 模型启动 agy，例如 agy --model gemini-4-neon-high。',
+            geminiOnly: '使用自定义地址时 CLI 只走 Gemini 协议，因此这里不能用 Claude 5.5。需要 Claude 5.5 请使用「Claude Code」或 CC Switch 标签页。'
           }
         },
         ideWorkaround: {
-          description: 'Antigravity 桌面端无法填写自定义 API Key。以下是在 Antigravity 的 VS Code 扩展、Cursor 或 Cherry Studio 中使用本密钥的方法。',
+          description: 'Antigravity 桌面端无法直接使用本密钥。请使用 Antigravity CLI，或下方的编辑器插件。',
           openaiUrlTitle: '方案一：OpenAI 兼容 Base URL（Cursor / Cherry Studio / Cline 通用，带 /v1）',
-          anthropicUrlTitle: '方案二：Anthropic 兼容 Base URL（Cline / Roo Code 选 Anthropic 模式，不带 /v1）',
+          anthropicUrlTitle: '方案二：Anthropic Base URL（Cline / Roo Code 选 Anthropic 模式，不带 /v1）',
           modelHint: '常用模型：gemini-4-neon-high、gemini-4-neon-xhigh、gemini-4-carbon-high、gemini-4-hydrogen-high、claude-sonnet-5-5-high、claude-opus-5-5-high',
           steps: {
-            unsupported: 'Antigravity 桌面端（自带 Agent 面板）必须使用 Google 登录，没有自定义 Base URL 设置。只有 Antigravity CLI 支持自定义端点，见「Antigravity CLI」标签页。',
-            workaround: '变通方法：Antigravity IDE 基于 VS Code，可在其左侧扩展市场安装 Cline、Roo Code 或 Continue 插件（或直接在 Cursor / Cherry Studio 中配置）来接入本密钥。',
-            openaiMode: '方案一（推荐通用）：在插件或 Cursor / Cherry Studio 中选择“OpenAI Compatible”，Base URL 填下方带 /v1 的地址，即可同时调用 Gemini 4 与 Claude 5.5 全系模型。',
-            anthropicMode: '方案二（原生思维链）：在 Cline / Roo Code 中选择“Anthropic”提供商，Base URL 填下方带 /antigravity 的地址（末尾不加 /v1）。'
+            unsupported: 'Antigravity 桌面端使用 Google 账号登录。它的「API Keys」设置只接受 Google 的 Gemini API Key，请求会直接发往 Google；它的 Enterprise Gateway（企业网关）模式面向公司内部网关，尚未与本站一起测试过。在 Antigravity 中使用本密钥的推荐方式是「Antigravity CLI」标签页。',
+            workaround: '在 Antigravity 桌面端（基于 VS Code）里，可以安装 Cline、Roo Code 或 Continue 插件，或改用 Cursor / Cherry Studio，并填入本密钥。',
+            openaiMode: '方案一（通用）：选择“OpenAI Compatible”，Base URL 填下方带 /v1 的地址，Gemini 4 和 Claude 5.5 模型都可以使用。',
+            anthropicMode: '方案二（保留模型思考过程）：在 Cline 或 Roo Code 中选择“Anthropic”，Base URL 填下方 /antigravity 地址（末尾不加 /v1）。'
           }
         }
       },
       gemini: {
         description:
           '将以下环境变量添加到您的终端配置文件或直接在终端中运行，以配置 Gemini CLI 访问。',
-        modelComment: '如果你有 Gemini 3 权限可以填：gemini-3-pro-preview',
-        note: '这些环境变量将在当前终端会话中生效。如需永久配置，请将其添加到 ~/.bashrc、~/.zshrc 或相应的配置文件中。'
+        modelComment: '可选：gemini-4-carbon / gemini-4-argon / gemini-3.8-flash',
+        note: '这些环境变量将在当前终端会话中生效。如需永久配置，请将其添加到 ~/.bashrc、~/.zshrc 或相应的配置文件中。',
+        noteWindows: '这些变量只在当前窗口生效。如需永久保存，请对每个变量运行一次 setx 变量名 "值"（或在「系统属性 → 环境变量」中添加），然后打开新的终端。'
       },
       grok: {
         description:
@@ -395,12 +417,12 @@ export default {
       title: '选择导入预设（CC Switch）',
       description: '请选择要导入到 CC Switch 的客户端与模型预设（导入后仍可在 CC Switch 内随时拉取或切换全部模型）：',
       recommendedBadge: '推荐 · Gemini 4',
-      claudeGemini4: 'Claude Code · Gemini 4 全家桶',
-      claudeGemini4Desc: '主模型 Neon High · Opus 设 Carbon High · 快速槽位设 Hydrogen Low',
+      claudeGemini4: 'Claude Code · Gemini 4',
+      claudeGemini4Desc: '默认 {model} · Fable → {fable} · Opus → {opus} · Sonnet → {sonnet} · Haiku → {haiku}',
       claudeCode: 'Claude Code · Claude 5.5',
-      claudeCodeDesc: '主模型 Sonnet 5.5 High · Opus 5.5 High · 快速槽位 Sonnet 5.5 Low',
+      claudeCodeDesc: '默认 {model} · Fable → {fable} · Opus → {opus} · Sonnet → {sonnet} · Haiku → {haiku}',
       geminiCli: 'Gemini CLI · Gemini 4',
-      geminiCliDesc: '导入至 Gemini CLI（默认 gemini-4-neon-high）',
+      geminiCliDesc: '导入到 Gemini CLI，模型为 {model}',
       transportTitle: '选择 Codex 传输方式',
       codexHttp: 'Codex CLI (HTTP)',
       codexHttpDesc: '使用 HTTP 流式传输',

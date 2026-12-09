@@ -165,6 +165,80 @@
           </div>
         </div>
 
+        <!-- Antigravity: which model each Claude model tier uses -->
+        <div
+          v-if="showAntigravityModelSlots"
+          data-testid="antigravity-model-slots"
+          class="rounded-lg border border-gray-200 p-3 dark:border-dark-700"
+        >
+          <div class="mb-2">
+            <p class="text-sm font-medium text-gray-900 dark:text-white">
+              {{ t('keys.useKeyModal.antigravity.slots.title') }}
+            </p>
+            <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+              {{ t(antigravitySlotsDescriptionKey) }}
+            </p>
+          </div>
+          <div
+            v-if="showAntigravityPresetPicker"
+            class="mb-3 grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1 dark:bg-dark-700"
+            role="radiogroup"
+            :aria-label="t('keys.useKeyModal.antigravity.slots.presetLabel')"
+          >
+            <button
+              v-for="preset in ANTIGRAVITY_PRESET_ORDER"
+              :key="preset"
+              type="button"
+              role="radio"
+              :data-testid="`antigravity-preset-${preset}`"
+              :aria-checked="antigravityClaudePreset === preset"
+              :class="[
+                'rounded-md px-3 py-2 text-sm font-medium transition-colors',
+                antigravityClaudePreset === preset
+                  ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-800 dark:text-primary-300'
+                  : 'text-gray-600 hover:text-gray-900 dark:text-dark-300 dark:hover:text-white'
+              ]"
+              @click="antigravityClaudePreset = preset"
+            >
+              {{ t(`keys.useKeyModal.antigravity.slots.preset.${preset}`) }}
+            </button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead>
+                <tr class="border-b border-gray-200 text-gray-500 dark:border-dark-700 dark:text-gray-400">
+                  <th class="py-1.5 pr-4 font-medium">{{ t('keys.useKeyModal.antigravity.slots.tierColumn') }}</th>
+                  <th
+                    v-for="preset in antigravitySlotTablePresets"
+                    :key="preset"
+                    class="py-1.5 pr-4 font-medium"
+                  >
+                    {{ t(`keys.useKeyModal.antigravity.slots.preset.${preset}`) }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="row in ANTIGRAVITY_SLOT_ROWS"
+                  :key="row"
+                  class="border-b border-gray-100 last:border-0 dark:border-dark-800"
+                >
+                  <td class="whitespace-nowrap py-1.5 pr-4 text-gray-700 dark:text-gray-300">
+                    {{ t(`keys.useKeyModal.antigravity.slots.tiers.${row}`) }}
+                  </td>
+                  <td
+                    v-for="preset in antigravitySlotTablePresets"
+                    :key="preset"
+                    class="whitespace-nowrap py-1.5 pr-4 font-mono text-gray-900 dark:text-gray-100"
+                  >
+                    {{ ANTIGRAVITY_CLAUDE_MODEL_PRESETS[preset][row] }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
         <!-- Step-by-step guide (desktop apps, mobile apps, installers) -->
         <ol v-if="currentGuide.length" data-testid="use-key-guide" class="space-y-2.5">
           <li
@@ -338,11 +412,19 @@ import { buildCodexModelCatalogUrl, fetchCodexModelsManifest } from '@/api/codex
 import type { GroupPlatform } from '@/types'
 import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
 import {
-  ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS,
   CC_SWITCH_USAGE_SCRIPT,
   buildCcSwitchImportDeeplink,
   type CcSwitchAntigravityPreset
 } from '@/utils/ccswitchImport'
+import {
+  ANTIGRAVITY_CLAUDE_MODEL_PRESETS,
+  claudeDesktopInferenceModels,
+  claudeModelSlotEnv,
+  claudeModelSlotIds,
+  shortModelLabel,
+  type AntigravityClaudePreset,
+  type ClaudeModelSlots
+} from '@/utils/claudeModelSlots'
 import {
   findCodexCatalogModel,
   formatCodexReasoningEffortTomlLine,
@@ -396,9 +478,15 @@ const CHATBOX_IOS_URL = 'https://apps.apple.com/app/chatbox-ai/id6471368056'
 const CHATBOX_ANDROID_URL = 'https://play.google.com/store/apps/details?id=xyz.chatboxapp.chatbox'
 const CHATBOX_SITE_URL = 'https://chatboxai.app'
 const CHATBOX_EXAMPLE_MODEL = 'claude-sonnet-5-5'
-// Official Antigravity CLI docs: custom Gemini-compatible endpoints are supported in the CLI only.
-const ANTIGRAVITY_CLI_INSTALL_URL = 'https://antigravity.google/docs/install?tab=cli'
-const ANTIGRAVITY_CLI_DEFAULT_MODEL = 'gemini-4-neon-high'
+// Official Antigravity CLI docs (getting started → CLI): install commands per OS.
+// The same docs document modelProvider "gemini" + GEMINI_API_KEY + GOOGLE_GEMINI_BASE_URL.
+const ANTIGRAVITY_CLI_INSTALL_URL = 'https://antigravity.google/docs/getting-started?tab=cli'
+const ANTIGRAVITY_GEMINI_DEFAULT_MODEL = ANTIGRAVITY_CLAUDE_MODEL_PRESETS.gemini4.model
+// Gemini groups: the repo's default Gemini test model (geminicli.DefaultTestModel),
+// listed in the Gemini catalog for every account type the curated list covers.
+const GEMINI_DEFAULT_MODEL = 'gemini-3.5-flash'
+const ANTIGRAVITY_PRESET_ORDER: readonly AntigravityClaudePreset[] = ['gemini4', 'claude55']
+const ANTIGRAVITY_SLOT_ROWS = ['model', 'fable', 'opus', 'sonnet', 'haiku'] as const satisfies readonly (keyof ClaudeModelSlots)[]
 
 const props = defineProps<Props>()
 const emit = defineEmits<Emits>()
@@ -411,6 +499,7 @@ const activeTab = ref<string>('unix')
 const activeClientTab = ref<string>('claude')
 type CodexAuthMode = 'legacy' | 'api-key'
 const codexAuthMode = ref<CodexAuthMode>('api-key')
+const antigravityClaudePreset = ref<AntigravityClaudePreset>('gemini4')
 type CodexModelManifestState = 'idle' | 'loading' | 'ready' | 'error'
 const codexModelManifestState = ref<CodexModelManifestState>('idle')
 const codexModelManifestContent = ref('')
@@ -469,11 +558,13 @@ watch(() => [props.platform, props.claudeCodeOnly], () => {
   activeTab.value = 'unix'
   activeClientTab.value = defaultClientTab.value
   codexAuthMode.value = 'api-key'
+  antigravityClaudePreset.value = 'gemini4'
 }, { immediate: true })
 
 watch(() => props.show, (show) => {
   if (show) {
     codexAuthMode.value = 'api-key'
+    antigravityClaudePreset.value = 'gemini4'
   } else {
     resetCodexModelManifest()
   }
@@ -584,6 +675,25 @@ const isClaudeAppTab = computed(() =>
 const isCcSwitchTab = computed(() =>
   isClaudeClientsPlatform.value && activeClientTab.value === 'claude' && activeTab.value === 'ccswitch'
 )
+
+// Antigravity keys: Claude clients get every model tier filled (see claudeModelSlots.ts).
+const showAntigravityModelSlots = computed(() =>
+  props.platform === 'antigravity' &&
+  (activeClientTab.value === 'claude' || activeClientTab.value === 'claude-desktop')
+)
+const showAntigravityPresetPicker = computed(() =>
+  showAntigravityModelSlots.value && activeClientTab.value === 'claude' && !isCcSwitchTab.value
+)
+const antigravitySlotTablePresets = computed((): readonly AntigravityClaudePreset[] => {
+  if (isCcSwitchTab.value) return ANTIGRAVITY_PRESET_ORDER
+  if (activeClientTab.value === 'claude-desktop') return ['gemini4']
+  return [antigravityClaudePreset.value]
+})
+const antigravitySlotsDescriptionKey = computed(() => {
+  if (isCcSwitchTab.value) return 'keys.useKeyModal.antigravity.slots.ccSwitchDescription'
+  if (activeClientTab.value === 'claude-desktop') return 'keys.useKeyModal.antigravity.slots.desktopDescription'
+  return 'keys.useKeyModal.antigravity.slots.description'
+})
 
 const clientTabs = computed((): TabConfig[] => {
   if (!props.platform) return []
@@ -770,6 +880,9 @@ const platformNote = computed(() => {
         ? t('keys.useKeyModal.openai.noteWindows')
         : t('keys.useKeyModal.openai.note')
     case 'gemini':
+      if (activeClientTab.value === 'gemini' && (activeTab.value === 'cmd' || activeTab.value === 'powershell')) {
+        return t('keys.useKeyModal.gemini.noteWindows')
+      }
       return t('keys.useKeyModal.gemini.note')
     case 'antigravity':
       if (activeClientTab.value === 'antigravity-cli') {
@@ -905,6 +1018,9 @@ function claudeDesktopGuide(): GuideStep[] {
     { text: t('keys.useKeyModal.claudeDesktop.steps.configure') },
     { text: t('keys.useKeyModal.claudeDesktop.steps.fill') },
     { text: t('keys.useKeyModal.claudeDesktop.steps.apply') },
+    ...(props.platform === 'antigravity'
+      ? [{ text: t('keys.useKeyModal.antigravity.desktopGemini4.step') }]
+      : []),
     {
       text: t('keys.useKeyModal.claudeDesktop.steps.ccSwitch'),
       links: [{ href: CLAUDE_DESKTOP_GATEWAY_DOCS_URL, label: t('keys.useKeyModal.claudeDesktop.docsLink') }]
@@ -1075,7 +1191,8 @@ const currentFiles = computed((): FileConfig[] => {
       if (activeClientTab.value === 'codex') {
         return generateRoutedCodexFiles(apiBase, apiKey, 'gemini')
       }
-      return [generateGeminiCliContent(baseUrl, apiKey)]
+      // Gemini CLI appends /v1beta itself, so it takes the gateway root (no /v1).
+      return [generateGeminiCliContent(baseRoot, apiKey)]
     case 'antigravity': {
       const antigravityRoot = `${baseRoot}/antigravity`
       if (activeClientTab.value === 'antigravity-cli') {
@@ -1085,7 +1202,10 @@ const currentFiles = computed((): FileConfig[] => {
         return generateAntigravityIdeWorkaroundFiles(apiBase, antigravityRoot, apiKey)
       }
       if (activeClientTab.value === 'claude-desktop') {
-        return generateClaudeDesktopFiles(antigravityRoot, apiKey)
+        return [
+          ...generateClaudeDesktopFiles(antigravityRoot, apiKey),
+          generateClaudeDesktopGemini4File(antigravityRoot, apiKey)
+        ]
       }
       if (activeClientTab.value === 'mobile') {
         return generateChatboxFiles(baseRoot, apiKey)
@@ -1094,8 +1214,11 @@ const currentFiles = computed((): FileConfig[] => {
         if (isCcSwitchTab.value) return generateCcSwitchFiles(antigravityRoot, apiKey)
         return [
           generateClaudeCodeInstallFile(),
-          ...generateAnthropicFiles(antigravityRoot, apiKey),
-          generateAntigravityGemini4SettingsFile(antigravityRoot, apiKey)
+          ...generateAnthropicFiles(
+            antigravityRoot,
+            apiKey,
+            claudeModelSlotEnv(ANTIGRAVITY_CLAUDE_MODEL_PRESETS[antigravityClaudePreset.value])
+          )
         ]
       }
       if (activeClientTab.value === 'codex') {
@@ -1106,7 +1229,7 @@ const currentFiles = computed((): FileConfig[] => {
           generateGeminiCliContent(
             antigravityRoot,
             apiKey,
-            'gemini-4-neon-high',
+            ANTIGRAVITY_GEMINI_DEFAULT_MODEL,
             t('keys.useKeyModal.antigravity.modelComment')
           ),
           {
@@ -1229,22 +1352,19 @@ function buildAntigravityCcSwitchDeeplink(preset: CcSwitchAntigravityPreset): st
   })
 }
 
-function generateAntigravityGemini4SettingsFile(baseUrl: string, apiKey: string): FileConfig {
+// Claude Desktop "Import configuration…" file (flat keys, as its exported JSON
+// config): the gateway connection plus a Gemini 4 model list in which each
+// entry stands in for one Claude tier.
+function generateClaudeDesktopGemini4File(antigravityRoot: string, apiKey: string): FileConfig {
   return {
-    path: t('keys.useKeyModal.antigravity.gemini4SettingsTitle'),
-    hint: t('keys.useKeyModal.antigravity.gemini4SettingsHint'),
+    path: t('keys.useKeyModal.antigravity.desktopGemini4.title'),
+    hint: t('keys.useKeyModal.antigravity.desktopGemini4.hint'),
     content: JSON.stringify(
       {
-        $schema: 'https://json.schemastore.org/claude-code-settings.json',
-        env: {
-          ANTHROPIC_BASE_URL: baseUrl,
-          ANTHROPIC_AUTH_TOKEN: apiKey,
-          ANTHROPIC_MODEL: ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS.model,
-          ANTHROPIC_DEFAULT_OPUS_MODEL: ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS.opusModel,
-          ANTHROPIC_DEFAULT_SONNET_MODEL: ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS.sonnetModel,
-          ANTHROPIC_DEFAULT_HAIKU_MODEL: ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS.haikuModel,
-          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
-        }
+        inferenceProvider: 'gateway',
+        inferenceGatewayBaseUrl: antigravityRoot,
+        inferenceGatewayApiKey: apiKey,
+        inferenceModels: claudeDesktopInferenceModels(ANTIGRAVITY_CLAUDE_MODEL_PRESETS.gemini4)
       },
       null,
       2
@@ -1259,26 +1379,13 @@ function generateCcSwitchFiles(baseRoot: string, apiKey: string): FileConfig[] {
     { path: t('keys.useKeyModal.fields.apiKey'), content: apiKey }
   ]
   if (props.platform === 'antigravity') {
+    // Manual setup: the Fable slot has no field in CC Switch's form, so it is
+    // added to the provider's env JSON (the one-click import does this itself).
+    const fable = ANTIGRAVITY_CLAUDE_MODEL_PRESETS.gemini4.fable
     files.push({
-      path: t('keys.useKeyModal.antigravity.ccSwitchModelsTitle'),
-      hint: t('keys.useKeyModal.antigravity.ccSwitchModelsHint'),
-      content: `# Gemini 4 Carbon (旗舰推理 / Opus 槽位)
-gemini-4-carbon-high
-gemini-4-carbon-medium
-gemini-4-carbon-low
-
-# Gemini 4 Neon (前沿编程主力 / 主模型 & Sonnet 槽位)
-gemini-4-neon-xhigh
-gemini-4-neon-high
-gemini-4-neon-medium
-gemini-4-neon-low
-
-# Gemini 4 Hydrogen (高吞吐极速 Agent / Haiku 槽位)
-gemini-4-hydrogen-xhigh
-gemini-4-hydrogen-high
-gemini-4-hydrogen-medium
-gemini-4-hydrogen-low
-gemini-4-hydrogen-sonar`
+      path: t('keys.useKeyModal.antigravity.ccSwitchFableTitle'),
+      hint: t('keys.useKeyModal.antigravity.ccSwitchFableHint'),
+      content: `"ANTHROPIC_DEFAULT_FABLE_MODEL": "${fable}"`
     })
   }
   return files
@@ -1300,28 +1407,39 @@ function generateChatboxFiles(baseRoot: string, apiKey: string): FileConfig[] {
   ]
 }
 
-function generateAnthropicFiles(baseUrl: string, apiKey: string): FileConfig[] {
+function generateAnthropicFiles(
+  baseUrl: string,
+  apiKey: string,
+  modelEnv: [string, string][] = []
+): FileConfig[] {
+  // Model slots sit between the connection and the traffic switch so every
+  // shell and settings.json list the variables in the same order.
+  const environment: [string, string][] = [
+    ['ANTHROPIC_BASE_URL', baseUrl],
+    ['ANTHROPIC_AUTH_TOKEN', apiKey],
+    ...modelEnv,
+    ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', '1']
+  ]
+  const isTrafficFlag = (name: string) => name === 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'
   let path: string
   let content: string
 
   switch (activeTab.value) {
     case 'unix':
       path = 'Terminal'
-      content = `export ANTHROPIC_BASE_URL="${baseUrl}"
-export ANTHROPIC_AUTH_TOKEN="${apiKey}"
-export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`
+      content = environment
+        .map(([name, value]) => (isTrafficFlag(name) ? `export ${name}=${value}` : `export ${name}="${value}"`))
+        .join('\n')
       break
     case 'cmd':
       path = 'Command Prompt'
-      content = `set ANTHROPIC_BASE_URL=${baseUrl}
-set ANTHROPIC_AUTH_TOKEN=${apiKey}
-set CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`
+      content = environment.map(([name, value]) => `set ${name}=${value}`).join('\n')
       break
     case 'powershell':
       path = 'PowerShell'
-      content = `$env:ANTHROPIC_BASE_URL="${baseUrl}"
-$env:ANTHROPIC_AUTH_TOKEN="${apiKey}"
-$env:CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`
+      content = environment
+        .map(([name, value]) => (isTrafficFlag(name) ? `$env:${name}=${value}` : `$env:${name}="${value}"`))
+        .join('\n')
       break
     default:
       path = 'Terminal'
@@ -1332,14 +1450,14 @@ $env:CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`
     ? '~/.claude/settings.json'
     : '%USERPROFILE%\\.claude\\settings.json'
 
-  const vscodeContent = `{
-  "$schema": "https://json.schemastore.org/claude-code-settings.json",
-  "env": {
-    "ANTHROPIC_BASE_URL": "${baseUrl}",
-    "ANTHROPIC_AUTH_TOKEN": "${apiKey}",
-    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
-  }
-}`
+  const vscodeContent = JSON.stringify(
+    {
+      $schema: 'https://json.schemastore.org/claude-code-settings.json',
+      env: Object.fromEntries(environment)
+    },
+    null,
+    2
+  )
 
   return [
     { path, content },
@@ -1432,7 +1550,19 @@ $env:GEMINI_API_KEY="${apiKey}"`
       envContent = `export GOOGLE_GEMINI_BASE_URL="${antigravityRoot}"
 export GEMINI_API_KEY="${apiKey}"`
   }
+  let installContent: string
+  switch (activeTab.value) {
+    case 'cmd':
+      installContent = 'curl -fsSL https://antigravity.google/cli/install.cmd -o install.cmd && install.cmd && del install.cmd'
+      break
+    case 'powershell':
+      installContent = 'irm https://antigravity.google/cli/install.ps1 | iex'
+      break
+    default:
+      installContent = 'curl -fsSL https://antigravity.google/cli/install.sh | bash'
+  }
   return [
+    { path: t('keys.useKeyModal.antigravity.cli.installTitle'), content: installContent },
     {
       path: settingsPath,
       content: JSON.stringify({ modelProvider: 'gemini' }, null, 2),
@@ -1445,7 +1575,7 @@ export GEMINI_API_KEY="${apiKey}"`
     },
     {
       path: t('keys.useKeyModal.antigravity.cli.runTitle'),
-      content: `agy --model ${ANTIGRAVITY_CLI_DEFAULT_MODEL}`,
+      content: `agy --model ${ANTIGRAVITY_GEMINI_DEFAULT_MODEL}`,
       hint: t('keys.useKeyModal.antigravity.cli.modelHint')
     }
   ]
@@ -1471,7 +1601,7 @@ function generateAntigravityIdeWorkaroundFiles(
     },
     {
       path: t('keys.useKeyModal.fields.modelId'),
-      content: 'gemini-4-neon-high',
+      content: ANTIGRAVITY_GEMINI_DEFAULT_MODEL,
       hint: t('keys.useKeyModal.antigravity.ideWorkaround.modelHint')
     }
   ]
@@ -1480,7 +1610,7 @@ function generateAntigravityIdeWorkaroundFiles(
 function generateGeminiCliContent(
   baseUrl: string,
   apiKey: string,
-  defaultModel: string = 'gemini-2.5-flash',
+  defaultModel: string = GEMINI_DEFAULT_MODEL,
   customComment?: string
 ): FileConfig {
   const model = defaultModel
@@ -1810,9 +1940,9 @@ function generateRoutedCodexFiles(
   const configDir = isWindows ? '%userprofile%\\.codex' : '~/.codex'
   const preferredModels: Partial<Record<GroupPlatform, string>> = {
     openai: 'gpt-6.1-sol',
-    anthropic: 'claude-sonnet-4-6',
-    gemini: 'gemini-2.5-pro',
-    antigravity: 'claude-sonnet-4-6',
+    anthropic: 'claude-sonnet-5-5',
+    gemini: GEMINI_DEFAULT_MODEL,
+    antigravity: ANTIGRAVITY_GEMINI_DEFAULT_MODEL,
     grok: 'grok-4.5',
     kimi: 'kimi-k2.5',
     zhipu: 'glm-4.7',
@@ -2160,356 +2290,52 @@ function generateOpenCodeConfig(platform: string, baseUrl: string, apiKey: strin
       }
     }
   }
+  // Gemini groups: models from the backend Gemini catalog (geminicli.DefaultModels).
+  const geminiModel = (name: string) => ({
+    name,
+    limit: { context: 1048576, output: 65536 },
+    modalities: { input: ['text', 'image', 'pdf'], output: ['text'] }
+  })
   const geminiModels = {
-    'gemini-2.0-flash': {
-      name: 'Gemini 2.0 Flash',
-      limit: {
-        context: 1048576,
-        output: 65536
-      },
-      modalities: {
-        input: ['text', 'image', 'pdf'],
-        output: ['text']
-      }
-    },
-    'gemini-2.5-flash': {
-      name: 'Gemini 2.5 Flash',
-      limit: {
-        context: 1048576,
-        output: 65536
-      },
-      modalities: {
-        input: ['text', 'image', 'pdf'],
-        output: ['text']
-      }
-    },
-    'gemini-2.5-pro': {
-      name: 'Gemini 2.5 Pro',
-      limit: {
-        context: 2097152,
-        output: 65536
-      },
-      modalities: {
-        input: ['text', 'image', 'pdf'],
-        output: ['text']
-      },
-      options: {
-        thinking: {
-          budgetTokens: 24576,
-          type: 'enabled'
-        }
-      }
-    },
-    'gemini-3.5-flash': {
-      name: 'Gemini 3.5 Flash',
-      limit: {
-        context: 1048576,
-        output: 65536
-      },
-      modalities: {
-        input: ['text', 'image', 'pdf'],
-        output: ['text']
-      }
-    },
-    'gemini-3-flash-preview': {
-      name: 'Gemini 3 Flash Preview',
-      limit: {
-        context: 1048576,
-        output: 65536
-      },
-      modalities: {
-        input: ['text', 'image', 'pdf'],
-        output: ['text']
-      }
-    },
-    'gemini-3-pro-preview': {
-      name: 'Gemini 3 Pro Preview',
-      limit: {
-        context: 1048576,
-        output: 65536
-      },
-      modalities: {
-        input: ['text', 'image', 'pdf'],
-        output: ['text']
-      },
-      options: {
-        thinking: {
-          budgetTokens: 24576,
-          type: 'enabled'
-        }
-      }
-    },
-    'gemini-3.1-pro-preview': {
-      name: 'Gemini 3.1 Pro Preview',
-      limit: {
-        context: 1048576,
-        output: 65536
-      },
-      modalities: {
-        input: ['text', 'image', 'pdf'],
-        output: ['text']
-      },
-      options: {
-        thinking: {
-          budgetTokens: 24576,
-          type: 'enabled'
-        }
-      }
-    }
+    'gemini-4-carbon': geminiModel('Gemini 4 Carbon'),
+    'gemini-4-argon': geminiModel('Gemini 4 Argon'),
+    'gemini-3.8-flash': geminiModel('Gemini 3.8 Flash'),
+    'gemini-3.5-flash': geminiModel('Gemini 3.5 Flash'),
+    'gemini-3.1-pro-preview': geminiModel('Gemini 3.1 Pro Preview'),
+    'gemini-3.1-flash-lite': geminiModel('Gemini 3.1 Flash Lite')
   }
 
+  // Antigravity groups: the advertised catalog (Gemini 4 + Claude 5.5 / Fable).
+  // Gemini 4 IDs come from the Claude model slot preset so every client agrees.
+  const gemini4Models = Object.fromEntries(
+    claudeModelSlotIds(ANTIGRAVITY_CLAUDE_MODEL_PRESETS.gemini4).map((id) => [
+      id,
+      { ...geminiModel(`Gemini 4 ${shortModelLabel(id)}`) }
+    ])
+  )
   const antigravityGeminiModels = {
-    'gemini-4-carbon-high': {
-      name: 'Gemini 4 Carbon (High)',
-      limit: { context: 1048576, output: 65536 },
-      modalities: { input: ['text', 'image', 'pdf'], output: ['text'] }
-    },
-    'gemini-4-neon-xhigh': {
-      name: 'Gemini 4 Neon (xHigh)',
-      limit: { context: 1048576, output: 65536 },
-      modalities: { input: ['text', 'image', 'pdf'], output: ['text'] }
-    },
-    'gemini-4-neon-high': {
-      name: 'Gemini 4 Neon (High)',
-      limit: { context: 1048576, output: 65536 },
-      modalities: { input: ['text', 'image', 'pdf'], output: ['text'] }
-    },
-    'gemini-4-hydrogen-xhigh': {
-      name: 'Gemini 4 Hydrogen (xHigh)',
-      limit: { context: 1048576, output: 65536 },
-      modalities: { input: ['text', 'image', 'pdf'], output: ['text'] }
-    },
-    'gemini-4-hydrogen-high': {
-      name: 'Gemini 4 Hydrogen (High)',
-      limit: { context: 1048576, output: 65536 },
-      modalities: { input: ['text', 'image', 'pdf'], output: ['text'] }
-    },
-    'gemini-2.5-flash': {
-      name: 'Gemini 2.5 Flash',
-      limit: {
-        context: 1048576,
-        output: 65536
-      },
-      modalities: {
-        input: ['text', 'image', 'pdf'],
-        output: ['text']
-      },
-      options: {
-        thinking: {
-          budgetTokens: 24576,
-          type: 'disable'
-        }
-      }
-    },
-    'gemini-2.5-flash-lite': {
-      name: 'Gemini 2.5 Flash Lite',
-      limit: {
-        context: 1048576,
-        output: 65536
-      },
-      modalities: {
-        input: ['text', 'image', 'pdf'],
-        output: ['text']
-      },
-      options: {
-        thinking: {
-          budgetTokens: 24576,
-          type: 'enabled'
-        }
-      }
-    },
-    'gemini-2.5-flash-thinking': {
-      name: 'Gemini 2.5 Flash (Thinking)',
-      limit: {
-        context: 1048576,
-        output: 65536
-      },
-      modalities: {
-        input: ['text', 'image', 'pdf'],
-        output: ['text']
-      },
-      options: {
-        thinking: {
-          budgetTokens: 24576,
-          type: 'enabled'
-        }
-      }
-    },
-    'gemini-3-flash': {
-      name: 'Gemini 3 Flash',
-      limit: {
-        context: 1048576,
-        output: 65536
-      },
-      modalities: {
-        input: ['text', 'image', 'pdf'],
-        output: ['text']
-      },
-      options: {
-        thinking: {
-          budgetTokens: 24576,
-          type: 'enabled'
-        }
-      }
-    },
-    'gemini-3.1-pro-low': {
-      name: 'Gemini 3.1 Pro Low',
-      limit: {
-        context: 1048576,
-        output: 65536
-      },
-      modalities: {
-        input: ['text', 'image', 'pdf'],
-        output: ['text']
-      },
-      options: {
-        thinking: {
-          budgetTokens: 24576,
-          type: 'enabled'
-        }
-      }
-    },
-    'gemini-3.1-pro-high': {
-      name: 'Gemini 3.1 Pro High',
-      limit: {
-        context: 1048576,
-        output: 65536
-      },
-      modalities: {
-        input: ['text', 'image', 'pdf'],
-        output: ['text']
-      },
-      options: {
-        thinking: {
-          budgetTokens: 24576,
-          type: 'enabled'
-        }
-      }
-    },
-    'gemini-2.5-flash-image': {
-      name: 'Gemini 2.5 Flash Image',
-      limit: {
-        context: 1048576,
-        output: 65536
-      },
-      modalities: {
-        input: ['text', 'image'],
-        output: ['image']
-      },
-      options: {
-        thinking: {
-          budgetTokens: 24576,
-          type: 'enabled'
-        }
-      }
-    },
+    ...gemini4Models,
     'gemini-3.1-flash-image': {
       name: 'Gemini 3.1 Flash Image',
-      limit: {
-        context: 1048576,
-        output: 65536
-      },
-      modalities: {
-        input: ['text', 'image'],
-        output: ['image']
-      },
-      options: {
-        thinking: {
-          budgetTokens: 24576,
-          type: 'enabled'
-        }
-      }
+      limit: { context: 1048576, output: 65536 },
+      modalities: { input: ['text', 'image'], output: ['image'] }
     }
   }
+  const claudeModel = (name: string, context: number) => ({
+    name,
+    limit: { context, output: 128000 },
+    modalities: { input: ['text', 'image', 'pdf'], output: ['text'] },
+    options: { thinking: { type: 'adaptive' } }
+  })
   const claudeModels = {
-    'claude-opus-5-5-high': {
-      name: 'Claude Opus 5.5 (High)',
-      limit: { context: 1000000, output: 128000 },
-      modalities: { input: ['text', 'image', 'pdf'], output: ['text'] },
-      options: { thinking: { type: 'adaptive' } }
-    },
-    'claude-sonnet-5-5-high': {
-      name: 'Claude Sonnet 5.5 (High)',
-      limit: { context: 1000000, output: 128000 },
-      modalities: { input: ['text', 'image', 'pdf'], output: ['text'] },
-      options: { thinking: { type: 'adaptive' } }
-    },
-    'gemini-4-carbon-high': {
-      name: 'Gemini 4 Carbon (High)',
-      limit: { context: 1048576, output: 65536 },
-      modalities: { input: ['text', 'image', 'pdf'], output: ['text'] }
-    },
-    'gemini-4-neon-high': {
-      name: 'Gemini 4 Neon (High)',
-      limit: { context: 1048576, output: 65536 },
-      modalities: { input: ['text', 'image', 'pdf'], output: ['text'] }
-    },
-    'claude-fable-5-1': {
-      name: 'Claude Fable 5.1',
-      limit: {
-        context: 1048576,
-        output: 128000
-      },
-      modalities: {
-        input: ['text', 'image', 'pdf'],
-        output: ['text']
-      },
-      options: {
-        thinking: {
-          type: 'adaptive'
-        }
-      }
-    },
-    'claude-fable-5': {
-      name: 'Claude Fable 5',
-      limit: {
-        context: 1048576,
-        output: 128000
-      },
-      modalities: {
-        input: ['text', 'image', 'pdf'],
-        output: ['text']
-      },
-      options: {
-        thinking: {
-          type: 'adaptive'
-        }
-      }
-    },
-    'claude-opus-4-6-thinking': {
-      name: 'Claude 4.6 Opus (Thinking)',
-      limit: {
-        context: 200000,
-        output: 128000
-      },
-      modalities: {
-        input: ['text', 'image', 'pdf'],
-        output: ['text']
-      },
-      options: {
-        thinking: {
-          budgetTokens: 24576,
-          type: 'enabled'
-        }
-      }
-    },
-    'claude-sonnet-4-6': {
-      name: 'Claude 4.6 Sonnet',
-      limit: {
-        context: 200000,
-        output: 64000
-      },
-      modalities: {
-        input: ['text', 'image', 'pdf'],
-        output: ['text']
-      },
-      options: {
-        thinking: {
-          budgetTokens: 24576,
-          type: 'enabled'
-        }
-      }
-    }
+    ...Object.fromEntries(
+      claudeModelSlotIds(ANTIGRAVITY_CLAUDE_MODEL_PRESETS.claude55).map((id) => [
+        id,
+        claudeModel(`Claude ${shortModelLabel(id)}`, id.startsWith('claude-fable-') ? 1048576 : 1000000)
+      ])
+    ),
+    'claude-fable-5': claudeModel('Claude Fable 5', 1048576),
+    ...gemini4Models
   }
   // Align context_window with Grok Build official sample (docs.x.ai/build/settings) where known.
   // Image/video: grok-imagine-image / grok-imagine-video on media endpoints — not this list.

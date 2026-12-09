@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { ANTIGRAVITY_CLAUDE_MODEL_PRESETS } from '@/utils/claudeModelSlots'
 import {
-  ANTIGRAVITY_CC_SWITCH_CLAUDE55_MODELS,
-  ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS,
   CC_SWITCH_USAGE_SCRIPT,
   GROK_CC_SWITCH_MODEL,
   OPENAI_CC_SWITCH_CODEX_MODEL,
@@ -133,44 +132,75 @@ describe('ccswitchImport utils', () => {
     expect(params.has('config')).toBe(false)
   })
 
-  it('populates full Gemini 4 model slots and strips trailing /v1 for Antigravity Claude Code Gemini 4 preset', () => {
+  it.each([
+    { preset: 'gemini4' as const, name: 'Sub2API (Gemini 4)' },
+    { preset: 'claude55' as const, name: 'Sub2API (Claude 5.5)' }
+  ])('fills every Claude model tier for the Antigravity $preset preset', ({ preset, name }) => {
+    const slots = ANTIGRAVITY_CLAUDE_MODEL_PRESETS[preset]
     const params = paramsFromDeeplink(
       buildCcSwitchImportDeeplink({
         ...baseInput,
         baseUrl: 'https://api.example.com/v1/',
         platform: 'antigravity',
         clientType: 'claude',
-        preset: 'gemini4'
+        preset
       })
     )
 
     expect(params.get('app')).toBe('claude')
-    expect(params.get('name')).toBe('Sub2API (Gemini 4)')
+    expect(params.get('name')).toBe(name)
     expect(params.get('endpoint')).toBe('https://api.example.com/antigravity')
-    expect(params.get('model')).toBe(ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS.model)
-    expect(params.get('opusModel')).toBe(ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS.opusModel)
-    expect(params.get('sonnetModel')).toBe(ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS.sonnetModel)
-    expect(params.get('haikuModel')).toBe(ANTIGRAVITY_CC_SWITCH_GEMINI4_MODELS.haikuModel)
+    expect(params.get('model')).toBe(slots.model)
+    expect(params.get('opusModel')).toBe(slots.opus)
+    expect(params.get('sonnetModel')).toBe(slots.sonnet)
+    expect(params.get('haikuModel')).toBe(slots.haiku)
+    // CC Switch has no fableModel parameter; its Claude importer keeps the
+    // inline config env block and projects ANTHROPIC_* keys into settings.json.
+    expect(params.has('fableModel')).toBe(false)
+    expect(params.get('configFormat')).toBe('json')
+    expect(JSON.parse(atob(params.get('config') || ''))).toEqual({
+      env: { ANTHROPIC_DEFAULT_FABLE_MODEL: slots.fable }
+    })
   })
 
-  it('populates Claude 5.5 model slots for Antigravity Claude Code Claude 5.5 preset', () => {
+  it('maps the Gemini 4 preset as Fable → Neon, Opus → Carbon, Sonnet/Haiku → Hydrogen', () => {
+    expect(ANTIGRAVITY_CLAUDE_MODEL_PRESETS.gemini4).toEqual({
+      model: 'gemini-4-neon-high',
+      fable: 'gemini-4-neon-xhigh',
+      opus: 'gemini-4-carbon-high',
+      sonnet: 'gemini-4-hydrogen-high',
+      haiku: 'gemini-4-hydrogen-low'
+    })
+  })
+
+  it('imports Gemini CLI for Antigravity with the Gemini 4 default model', () => {
     const params = paramsFromDeeplink(
       buildCcSwitchImportDeeplink({
         ...baseInput,
         platform: 'antigravity',
-        clientType: 'claude',
-        preset: 'claude55'
+        clientType: 'gemini',
+        preset: 'gemini4'
       })
     )
 
-    expect(params.get('app')).toBe('claude')
-    expect(params.get('name')).toBe('Sub2API (Claude 5.5)')
+    expect(params.get('app')).toBe('gemini')
+    expect(params.get('name')).toBe('Sub2API (Gemini 4)')
     expect(params.get('endpoint')).toBe('https://api.example.com/antigravity')
-    expect(params.get('model')).toBe(ANTIGRAVITY_CC_SWITCH_CLAUDE55_MODELS.model)
-    expect(params.get('opusModel')).toBe(ANTIGRAVITY_CC_SWITCH_CLAUDE55_MODELS.opusModel)
-    expect(params.get('sonnetModel')).toBe(ANTIGRAVITY_CC_SWITCH_CLAUDE55_MODELS.sonnetModel)
-    expect(params.get('haikuModel')).toBe(ANTIGRAVITY_CC_SWITCH_CLAUDE55_MODELS.haikuModel)
+    expect(params.get('model')).toBe(ANTIGRAVITY_CLAUDE_MODEL_PRESETS.gemini4.model)
+    expect(params.has('config')).toBe(false)
   })
+
+  it.each(['https://api.example.com/v1', 'https://api.example.com/v1/', 'https://api.example.com/'])(
+    'imports Gemini groups on the gateway root for base URL %s (Gemini CLI appends /v1beta)',
+    (baseUrl) => {
+      const params = paramsFromDeeplink(
+        buildCcSwitchImportDeeplink({ ...baseInput, baseUrl, platform: 'gemini', clientType: 'gemini' })
+      )
+      expect(params.get('app')).toBe('gemini')
+      expect(params.get('endpoint')).toBe('https://api.example.com')
+      expect(params.get('name')).toBe('Sub2API (Gemini)')
+    }
+  )
 })
 
 describe('CC Switch usage script', () => {
@@ -204,6 +234,23 @@ describe('CC Switch usage script', () => {
         })
       ).get('endpoint') as string
       expect(usageUrlFor(endpoint)).toBe('https://api.example.com/v1/usage')
+    }
+  })
+
+  it('queries the /antigravity/v1/usage route for Antigravity imports', () => {
+    for (const clientType of ['claude', 'gemini'] as const) {
+      const endpoint = paramsFromDeeplink(
+        buildCcSwitchImportDeeplink({
+          baseUrl: 'https://api.example.com/v1',
+          platform: 'antigravity',
+          clientType,
+          preset: 'gemini4',
+          providerName: 'Sub2API',
+          apiKey: 'sk-test',
+          usageScript: CC_SWITCH_USAGE_SCRIPT
+        })
+      ).get('endpoint') as string
+      expect(usageUrlFor(endpoint)).toBe('https://api.example.com/antigravity/v1/usage')
     }
   })
 })

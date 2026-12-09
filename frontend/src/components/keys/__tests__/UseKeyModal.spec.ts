@@ -1343,34 +1343,71 @@ describe('UseKeyModal Claude clients guide', () => {
     expect(allCode(wrapper)).toContain('export GOOGLE_GEMINI_BASE_URL="https://gateway.example.test/antigravity"')
     expect(allCode(wrapper)).toContain('export GEMINI_API_KEY="sk-guide-test"')
     expect(allCode(wrapper)).toContain('agy --model gemini-4-neon-high')
+    expect(allCode(wrapper)).toContain('curl -fsSL https://antigravity.google/cli/install.sh | bash')
     expect(allCode(wrapper)).not.toContain('https://gateway.example.test/antigravity/v1beta')
-    const cliInstallLink = wrapper.find('a[href="https://antigravity.google/docs/install?tab=cli"]')
+    const cliInstallLink = wrapper.find('a[href="https://antigravity.google/docs/getting-started?tab=cli"]')
     expect(cliInstallLink.exists()).toBe(true)
 
     await findButton(wrapper, 'keys.useKeyModal.cliTabs.claudeCode')!.trigger('click')
     await nextTick()
 
-    // Claude Code tab includes install block + normalized /antigravity base URL + Gemini 4 preset settings.json
+    // Claude Code tab: install block + /antigravity base URL + every model tier
+    // from the selected preset, in the shell and in settings.json.
     expect(allCode(wrapper)).toContain('curl -fsSL https://claude.ai/install.sh | bash')
-    expect(allCode(wrapper)).toContain('https://gateway.example.test/antigravity')
-    expect(allCode(wrapper)).toContain('"ANTHROPIC_MODEL": "gemini-4-neon-high"')
-    expect(allCode(wrapper)).toContain('"ANTHROPIC_DEFAULT_OPUS_MODEL": "gemini-4-carbon-high"')
+    expect(allCode(wrapper)).toContain('export ANTHROPIC_BASE_URL="https://gateway.example.test/antigravity"')
     expect(allCode(wrapper)).not.toContain('https://gateway.example.test/v1/antigravity')
+    expect(wrapper.find('[data-testid="antigravity-model-slots"]').text()).toContain('gemini-4-neon-xhigh')
+    for (const [name, value] of [
+      ['ANTHROPIC_MODEL', 'gemini-4-neon-high'],
+      ['ANTHROPIC_DEFAULT_FABLE_MODEL', 'gemini-4-neon-xhigh'],
+      ['ANTHROPIC_DEFAULT_OPUS_MODEL', 'gemini-4-carbon-high'],
+      ['ANTHROPIC_DEFAULT_SONNET_MODEL', 'gemini-4-hydrogen-high'],
+      ['ANTHROPIC_DEFAULT_HAIKU_MODEL', 'gemini-4-hydrogen-low']
+    ]) {
+      expect(allCode(wrapper)).toContain(`export ${name}="${value}"`)
+      expect(allCode(wrapper)).toContain(`"${name}": "${value}"`)
+    }
+    await findButton(wrapper, 'Windows CMD')!.trigger('click')
+    await nextTick()
+    expect(allCode(wrapper)).toContain('set ANTHROPIC_DEFAULT_FABLE_MODEL=gemini-4-neon-xhigh')
+    await findButton(wrapper, 'PowerShell')!.trigger('click')
+    await nextTick()
+    expect(allCode(wrapper)).toContain('$env:ANTHROPIC_DEFAULT_FABLE_MODEL="gemini-4-neon-xhigh"')
+    await wrapper.find('[data-testid="antigravity-preset-claude55"]').trigger('click')
+    await nextTick()
+    expect(allCode(wrapper)).toContain('$env:ANTHROPIC_DEFAULT_FABLE_MODEL="claude-fable-5-1"')
+    expect(allCode(wrapper)).toContain('$env:ANTHROPIC_DEFAULT_HAIKU_MODEL="claude-sonnet-5-5-low"')
+    expect(allCode(wrapper)).not.toContain('gemini-4-')
 
     // CC Switch OS tab points to /antigravity and renders one-click Gemini 4 + Claude 5.5 deep links
     await findButton(wrapper, 'keys.useKeyModal.cliTabs.ccSwitch')!.trigger('click')
     await nextTick()
     expect(codeBlocks(wrapper)).toContain('https://gateway.example.test/antigravity')
+    expect(codeBlocks(wrapper)).toContain('"ANTHROPIC_DEFAULT_FABLE_MODEL": "gemini-4-neon-xhigh"')
+    expect(wrapper.find('[data-testid^="antigravity-preset-"]').exists()).toBe(false)
     const gemini4Link = wrapper.find('[data-testid="ccswitch-import-gemini4"]')
     expect(gemini4Link.exists()).toBe(true)
+    const gemini4Params = new URL(gemini4Link.attributes('href')!).searchParams
     expect(gemini4Link.attributes('href')).toContain('ccswitch://v1/import?')
-    expect(gemini4Link.attributes('href')).toContain('model=gemini-4-neon-high')
-    expect(gemini4Link.attributes('href')).toContain('opusModel=gemini-4-carbon-high')
+    expect(gemini4Params.get('model')).toBe('gemini-4-neon-high')
+    expect(gemini4Params.get('opusModel')).toBe('gemini-4-carbon-high')
+    expect(JSON.parse(atob(gemini4Params.get('config')!)).env.ANTHROPIC_DEFAULT_FABLE_MODEL).toBe('gemini-4-neon-xhigh')
 
-    // Claude Desktop tab points to /antigravity
+    // Claude Desktop tab points to /antigravity and offers a Gemini 4 config file
     await findButton(wrapper, 'keys.useKeyModal.cliTabs.claudeDesktop')!.trigger('click')
     await nextTick()
     expect(codeBlocks(wrapper)).toContain('https://gateway.example.test/antigravity')
+    const desktopConfig = JSON.parse(codeBlocks(wrapper).find((block) => block.includes('inferenceModels'))!)
+    expect(desktopConfig.inferenceProvider).toBe('gateway')
+    expect(desktopConfig.inferenceGatewayBaseUrl).toBe('https://gateway.example.test/antigravity')
+    expect(desktopConfig.inferenceModels[0].name).toBe('gemini-4-neon-high')
+    expect(desktopConfig.inferenceModels).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'gemini-4-neon-xhigh', anthropicFamilyTier: 'fable' }),
+      expect.objectContaining({ name: 'gemini-4-carbon-high', anthropicFamilyTier: 'opus' }),
+      expect.objectContaining({ name: 'gemini-4-hydrogen-high', anthropicFamilyTier: 'sonnet' }),
+      expect.objectContaining({ name: 'gemini-4-hydrogen-low', anthropicFamilyTier: 'haiku' })
+    ]))
+    expect(wrapper.text()).toContain('keys.useKeyModal.antigravity.desktopGemini4.step')
 
     // Gemini CLI tab explains no-/v1beta (for CLI) vs /antigravity/v1beta (for SDK/REST) and uses gemini-4-neon-high
     await findButton(wrapper, 'keys.useKeyModal.cliTabs.geminiCli')!.trigger('click')

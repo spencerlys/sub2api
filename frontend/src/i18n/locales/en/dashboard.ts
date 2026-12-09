@@ -195,61 +195,85 @@ export default {
         note: 'System One is non-streaming and is not compatible with Chat Completions, Responses, Claude Code, or Codex clients.',
       },
       antigravity: {
-        description: 'Configure API access for the Antigravity group. Gemini 4 (Carbon / Neon / Hydrogen) and Claude 5.5 are available. For Gemini models, the Antigravity CLI tab is the recommended client.',
+        description: 'Set up a client for this Antigravity key. It serves Gemini 4 (Carbon / Neon / Hydrogen) and Claude 5.5. For Gemini models the Antigravity CLI tab is the simplest; Claude Code works with both.',
         claudeCode: 'Claude Code',
         geminiCli: 'Gemini CLI',
         modelComment: 'Alternatives: gemini-4-carbon-high / gemini-4-neon-xhigh / gemini-4-hydrogen-high / gemini-3.1-flash-image',
-        claudeNote: 'Claude Code requests on this group are often rate-limited upstream (429). For Gemini 4, prefer the Antigravity CLI or Gemini CLI tab. Inside Claude Code, switch with /model gemini-4-neon-high (or gemini-4-carbon-high / gemini-4-hydrogen-high), or save the Gemini 4 preset settings.json below.',
-        gemini4SettingsTitle: '~/.claude/settings.json (Gemini 4 Full-Series Preset · Recommended)',
-        gemini4SettingsHint: 'Sets Claude Code default/Sonnet to Gemini 4 Neon High, Opus/Plan to Carbon High, and Haiku subagents to Hydrogen Low; switch models anytime with /model.',
-        ccSwitchModelsTitle: 'Gemini 4 Full-Series Model IDs (for CC Switch Fetch Models or Claude Code /model)',
-        ccSwitchModelsHint: 'One-click import fills all 4 model slots automatically; for manual setup, click Fetch Models in CC Switch to pick from the live list.',
+        claudeNote: 'The lines above fill every Claude Code model tier (see the table), so /model fable, /model opus, /model sonnet and /model haiku all stay on this key. Background tasks use the Haiku row. Claude 5.5 on this key is often rate-limited upstream (429); Gemini 4 usually is not.',
+        ccSwitchFableTitle: 'Manual setup only: extra line for the Fable tier',
+        ccSwitchFableHint: 'CC Switch\'s form has fields for the default, Haiku, Sonnet and Opus models but not for Fable. If you add the provider by hand, paste this line into the provider\'s env JSON. The import buttons above add it for you.',
         ccSwitchQuickImport: {
-          title: 'One-Click Import to CC Switch (Auto-configures Endpoint, Model Slots & Balance)',
-          description: 'Click below to launch CC Switch with the /antigravity endpoint and recommended model slots pre-filled:',
-          gemini4Btn: 'Import: Claude Code · Gemini 4 Suite (Recommended)',
-          claude55Btn: 'Import: Claude Code · Claude 5.5 Suite'
+          title: 'One-click import to CC Switch',
+          description: 'Opens CC Switch with the /antigravity address, your key, the balance query and every model tier from the table below already filled in.',
+          gemini4Btn: 'Import: Claude Code · Gemini 4 (recommended)',
+          claude55Btn: 'Import: Claude Code · Claude 5.5'
         },
-        geminiNote: 'Path rule: Gemini CLI appends /v1beta automatically, so omit /v1beta in GOOGLE_GEMINI_BASE_URL above; for Google SDK or raw REST calls, use the /antigravity/v1beta URL below.',
-        v1betaTitle: 'Google GenAI SDK / Native Gemini REST Clients (with /v1beta)',
-        v1betaHint: 'Use this versioned endpoint for native REST or image generation (gemini-3.1-flash-image); /antigravity/v1beta pins routing strictly to Antigravity nodes.',
+        slots: {
+          title: 'Which model each Claude model tier uses',
+          description: 'Claude Code has a default model and four tiers. This key fills all of them, so switching with /model never sends a model this key cannot serve. Pick a preset; the commands below change with it.',
+          ccSwitchDescription: 'What each import button sets in CC Switch. You can change any slot later in CC Switch.',
+          desktopDescription: 'What the optional Gemini 4 file below sets in Claude Desktop. Without it, Claude Desktop lists this key\'s Claude models on its own.',
+          presetLabel: 'Model preset',
+          tierColumn: 'Claude tier',
+          preset: {
+            gemini4: 'Gemini 4',
+            claude55: 'Claude 5.5'
+          },
+          tiers: {
+            model: 'Default model',
+            fable: 'Fable',
+            opus: 'Opus (and plan mode)',
+            sonnet: 'Sonnet',
+            haiku: 'Haiku (and background tasks)'
+          }
+        },
+        desktopGemini4: {
+          step: 'Optional, to use Gemini 4 in Claude Desktop: save the JSON below as a file ending in .json, then in Configure Third-Party Inference open the configuration menu at the top right, choose Import configuration…, pick the file and click Apply Changes. Each Gemini 4 model then stands in for one Claude tier.',
+          title: 'Optional: Claude Desktop configuration file with Gemini 4 (for Import configuration…)',
+          hint: 'Contains your API key in plain text; delete the file after importing. Needs Claude Desktop 4.29 or later. The list replaces the models Claude Desktop finds by itself; re-import without inferenceModels to go back to Claude models.'
+        },
+        geminiNote: 'Gemini CLI adds /v1beta to the address by itself, so the first block has no /v1beta. Only the Google SDK and raw REST calls use the /antigravity/v1beta address below.',
+        v1betaTitle: 'Google GenAI SDK / native Gemini REST clients (with /v1beta)',
+        v1betaHint: 'Use this full address only for SDKs and REST clients that do not add /v1beta themselves, for example image generation with gemini-3.1-flash-image.',
         geminiSteps: {
-          cliNoV1beta: 'Gemini CLI: use the first block below WITHOUT /v1beta (Gemini CLI appends /v1beta/models/... automatically; adding /v1beta causes a 404).',
-          sdkWithV1beta: 'Google GenAI SDK / Cherry Studio (Gemini mode) / Native image REST: use the second URL below WITH /antigravity/v1beta (supports full Gemini 4 series and gemini-3.1-flash-image).'
+          cliNoV1beta: 'Gemini CLI: run the first block below. Its address has no /v1beta because Gemini CLI adds /v1beta/models/... itself; adding it again causes a 404.',
+          sdkWithV1beta: 'Google GenAI SDK, Cherry Studio (Gemini mode) or raw REST: use the second address below, which ends in /antigravity/v1beta.'
         },
         cli: {
-          description: 'Yes: you can use Google\'s own Antigravity CLI (agy) instead of Claude Code. The CLI officially supports a custom Gemini-compatible endpoint with an API key, so it talks to this gateway directly. Gemini models only.',
+          description: 'Use Google\'s own Antigravity CLI (agy) with this key. The CLI officially supports an API key with a custom Gemini-compatible address, so it talks to this gateway directly. Gemini models only.',
           installLink: 'Official Antigravity CLI install guide',
-          settingsHint: 'Required. Setting GEMINI_API_KEY alone has no effect; the CLI only uses the key when modelProvider is "gemini". Remove this line to go back to Google sign-in.',
-          envHint: 'The base URL is the /antigravity root WITHOUT /v1beta; the CLI appends /v1beta/models/... itself. Add these lines to your shell profile to keep them.',
+          installTitle: 'Install the Antigravity CLI (official installer)',
+          settingsHint: 'Required. The CLI only uses an API key when modelProvider is "gemini"; GEMINI_API_KEY alone does nothing. Remove this line to go back to Google sign-in.',
+          envHint: 'The address is the /antigravity root without /v1beta; the CLI adds /v1beta/models/... itself. Add these lines to your shell profile to keep them.',
           runTitle: 'Start the CLI',
-          modelHint: 'Other models: gemini-4-neon-xhigh, gemini-4-carbon-high, gemini-4-hydrogen-high, gemini-4-hydrogen-low. Switch inside the CLI with /model; run agy models to list what your key can use.',
-          note: 'Only the Antigravity CLI accepts a custom endpoint. The Antigravity desktop app cannot use API keys or custom URLs; see the Antigravity App / Cursor tab for alternatives.',
+          modelHint: 'Other models: gemini-4-neon-xhigh, gemini-4-carbon-high, gemini-4-hydrogen-high, gemini-4-hydrogen-low. Switch inside the CLI with /model.',
+          note: 'The settings file and the two variables are what switch the CLI from Google sign-in to this key. For the Antigravity desktop app, see the Antigravity App / Cursor tab.',
           steps: {
-            install: 'Install the Antigravity CLI (agy) using Google\'s official install guide.',
-            settings: 'Create the settings file below with modelProvider set to "gemini".',
-            env: 'Set GOOGLE_GEMINI_BASE_URL to the /antigravity URL below (no /v1beta) and GEMINI_API_KEY to this key.',
+            install: 'Install the Antigravity CLI (agy) with the first command below, or follow Google\'s install guide.',
+            settings: 'Create the settings file below with modelProvider set to "gemini". This tells the CLI to use an API key instead of Google sign-in.',
+            env: 'Set GOOGLE_GEMINI_BASE_URL to the /antigravity address below (no /v1beta) and GEMINI_API_KEY to this key.',
             run: 'Start agy with a Gemini 4 model, for example agy --model gemini-4-neon-high.',
-            geminiOnly: 'Through a custom endpoint the CLI speaks the Gemini protocol only, so Claude 5.5 models are not available here. For Claude 5.5, use the Claude Code or CC Switch tab.'
+            geminiOnly: 'Through a custom address the CLI speaks the Gemini protocol only, so Claude 5.5 is not available here. For Claude 5.5 use the Claude Code or CC Switch tab.'
           }
         },
         ideWorkaround: {
-          description: 'The Antigravity desktop app cannot accept custom API keys. Here is how to use this key in Antigravity\'s VS Code extensions, Cursor, or Cherry Studio instead.',
-          openaiUrlTitle: 'Option 1: OpenAI-Compatible Base URL (Cursor / Cherry Studio / Cline, with /v1)',
-          anthropicUrlTitle: 'Option 2: Anthropic Base URL (Cline / Roo Code in Anthropic mode, without /v1)',
+          description: 'The Antigravity desktop app cannot take this key directly. Use the Antigravity CLI, or one of the editor extensions below.',
+          openaiUrlTitle: 'Option 1: OpenAI-compatible base URL (Cursor / Cherry Studio / Cline, with /v1)',
+          anthropicUrlTitle: 'Option 2: Anthropic base URL (Cline / Roo Code in Anthropic mode, without /v1)',
           modelHint: 'Popular models: gemini-4-neon-high, gemini-4-neon-xhigh, gemini-4-carbon-high, gemini-4-hydrogen-high, claude-sonnet-5-5-high, claude-opus-5-5-high',
           steps: {
-            unsupported: 'The Antigravity desktop app (built-in Agent panel) requires Google sign-in and has no custom Base URL setting. Only the Antigravity CLI supports a custom endpoint; see the Antigravity CLI tab.',
-            workaround: 'Workaround: Because Antigravity IDE is built on VS Code, install the Cline, Roo Code, or Continue extension from its marketplace (or open Cursor / Cherry Studio) to use this key.',
-            openaiMode: 'Option 1 (Universal): Choose “OpenAI Compatible” and enter the /v1 Base URL below to access both Gemini 4 and Claude 5.5 models.',
-            anthropicMode: 'Option 2 (Native Thinking): Choose “Anthropic” in Cline / Roo Code and enter the /antigravity Base URL below (without /v1).'
+            unsupported: 'The Antigravity desktop app signs in with a Google account. Its API Keys setting takes only a Google Gemini API key and sends requests straight to Google, and its Enterprise Gateway mode is meant for company gateways and has not been tested with this site. The Antigravity CLI tab is the supported way to use this key with Antigravity.',
+            workaround: 'Inside the Antigravity app (it is built on VS Code) you can install the Cline, Roo Code or Continue extension, or use Cursor or Cherry Studio, and give them this key.',
+            openaiMode: 'Option 1 (works everywhere): choose "OpenAI Compatible" and enter the /v1 base URL below. Both Gemini 4 and Claude 5.5 models work.',
+            anthropicMode: 'Option 2 (keeps model thinking): in Cline or Roo Code choose "Anthropic" and enter the /antigravity base URL below (without /v1).'
           }
         }
       },
       gemini: {
         description: 'Add the following environment variables to your terminal profile or run directly in terminal to configure Gemini CLI access.',
-        modelComment: 'If you have Gemini 3 access, you can use: gemini-3-pro-preview',
+        modelComment: 'Alternatives: gemini-4-carbon / gemini-4-argon / gemini-3.8-flash',
         note: 'These environment variables will be active in the current terminal session. For permanent configuration, add them to ~/.bashrc, ~/.zshrc, or the appropriate configuration file.',
+        noteWindows: 'These variables last only for this window. To keep them, run setx NAME "value" once for each variable (or add them under System Properties > Environment Variables), then open a new terminal.',
       },
       grok: {
         description:
@@ -390,12 +414,12 @@ export default {
       title: 'Select CC Switch Preset',
       description: 'Choose the client and model preset to import into CC Switch (you can still fetch or switch to any model inside CC Switch):',
       recommendedBadge: 'Recommended · Gemini 4',
-      claudeGemini4: 'Claude Code · Gemini 4 Suite',
-      claudeGemini4Desc: 'Neon High default · Carbon High for Opus · Hydrogen Low for Haiku',
+      claudeGemini4: 'Claude Code · Gemini 4',
+      claudeGemini4Desc: 'Default {model} · Fable → {fable} · Opus → {opus} · Sonnet → {sonnet} · Haiku → {haiku}',
       claudeCode: 'Claude Code · Claude 5.5',
-      claudeCodeDesc: 'Sonnet 5.5 High default · Opus 5.5 High · Sonnet 5.5 Low for Haiku',
+      claudeCodeDesc: 'Default {model} · Fable → {fable} · Opus → {opus} · Sonnet → {sonnet} · Haiku → {haiku}',
       geminiCli: 'Gemini CLI · Gemini 4',
-      geminiCliDesc: 'Import to Gemini CLI (defaults to gemini-4-neon-high)',
+      geminiCliDesc: 'Import into Gemini CLI with {model} as the model',
       transportTitle: 'Select Codex Transport',
       codexHttp: 'Codex CLI (HTTP)',
       codexHttpDesc: 'Use HTTP streaming',

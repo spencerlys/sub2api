@@ -1115,7 +1115,7 @@
               t('keys.ccsClientSelect.claudeGemini4')
             }}</span>
             <span class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{
-              t('keys.ccsClientSelect.claudeGemini4Desc')
+              t('keys.ccsClientSelect.claudeGemini4Desc', ccsPresetSlotLabels.gemini4)
             }}</span>
           </button>
           <button
@@ -1127,7 +1127,7 @@
               t('keys.ccsClientSelect.claudeCode')
             }}</span>
             <span class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{
-              t('keys.ccsClientSelect.claudeCodeDesc')
+              t('keys.ccsClientSelect.claudeCodeDesc', ccsPresetSlotLabels.claude55)
             }}</span>
           </button>
           <button
@@ -1139,7 +1139,7 @@
               t('keys.ccsClientSelect.geminiCli')
             }}</span>
             <span class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{
-              t('keys.ccsClientSelect.geminiCliDesc')
+              t('keys.ccsClientSelect.geminiCliDesc', { model: ANTIGRAVITY_CLAUDE_MODEL_PRESETS.gemini4.model })
             }}</span>
           </button>
         </div>
@@ -1280,6 +1280,7 @@ import {
   type CcSwitchAntigravityPreset,
   type CcSwitchClientType
 } from '@/utils/ccswitchImport'
+import { ANTIGRAVITY_CLAUDE_MODEL_PRESETS, shortModelLabel } from '@/utils/claudeModelSlots'
 
 // Helper to format date for datetime-local input
 const formatDateTimeLocal = (isoDate: string): string => {
@@ -1455,6 +1456,13 @@ const ccsCodexTransportOptions = [
   { clientType: 'codex-http', icon: 'terminal', label: 'codexHttp' },
   { clientType: 'codex-websocket', icon: 'terminal', label: 'codexWebSocket' }
 ] as const
+// Import dialog descriptions read the same slot presets the deeplink sends.
+const ccsPresetSlotLabels = Object.fromEntries(
+  Object.entries(ANTIGRAVITY_CLAUDE_MODEL_PRESETS).map(([preset, slots]) => [
+    preset,
+    Object.fromEntries(Object.entries(slots).map(([slot, id]) => [slot, shortModelLabel(id)]))
+  ])
+) as Record<keyof typeof ANTIGRAVITY_CLAUDE_MODEL_PRESETS, Record<string, string>>
 const selectedKey = ref<ApiKey | null>(null)
 const copiedKeyId = ref<number | null>(null)
 const groupSelectorKeyId = ref<number | null>(null)
