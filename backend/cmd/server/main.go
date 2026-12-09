@@ -145,6 +145,7 @@ func runMainServer() {
 	}
 	// Must run before accounts are loaded: resolved model mappings are cached per account.
 	service.SetAntigravityAllowedModelPrefixes(cfg.Gateway.AntigravityAllowedModelPrefixes)
+	service.SetAntigravityDefaultModels(cfg.Gateway.AntigravityDefaultModels)
 
 	buildInfo := handler.BuildInfo{
 		Version:   Version,

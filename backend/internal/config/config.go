@@ -1215,6 +1215,11 @@ type GatewayConfig struct {
 	// 账号自己的模型列表只能在此范围内再收窄。逗号分隔
 	// （环境变量 GATEWAY_ANTIGRAVITY_ALLOWED_MODEL_PREFIXES="gemini-4-"）或 YAML 列表；空（默认）表示不限制。
 	AntigravityAllowedModelPrefixes []string `mapstructure:"antigravity_allowed_model_prefixes"`
+	// AntigravityDefaultModels: Antigravity 账号默认服务的模型（精确名称），例如 Antigravity 客户端自身提供的模型。
+	// 设置后：没有自己模型列表的账号只服务这些模型；管理后台用它预填新账号的列表；
+	// 账号自己的列表按保存内容原样生效（运行时不再补齐默认透传条目），其它模型需在该账号上手动添加。
+	// 逗号分隔（环境变量 GATEWAY_ANTIGRAVITY_DEFAULT_MODELS）或 YAML 列表；空（默认）表示使用完整内置目录。
+	AntigravityDefaultModels []string `mapstructure:"antigravity_default_models"`
 
 	// Scheduling: 账号调度相关配置
 	Scheduling GatewaySchedulingConfig `mapstructure:"scheduling"`
@@ -2731,6 +2736,7 @@ func setDefaults() {
 	viper.SetDefault("gateway.antigravity_gemini_omit_include_thoughts", false)
 	viper.SetDefault("gateway.antigravity_fallback_cooldown_minutes", 1)
 	viper.SetDefault("gateway.antigravity_allowed_model_prefixes", []string{})
+	viper.SetDefault("gateway.antigravity_default_models", []string{})
 	viper.SetDefault("gateway.antigravity_extra_retries", 10)
 	viper.SetDefault("gateway.max_body_size", int64(256*1024*1024))
 	// Without explicit config or env, load() replaces this with a size derived

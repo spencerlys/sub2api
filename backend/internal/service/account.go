@@ -770,7 +770,7 @@ func (a *Account) resolveModelMapping(rawMapping map[string]any) map[string]stri
 	if a.Credentials == nil {
 		// Antigravity 平台使用默认映射
 		if a.Platform == domain.PlatformAntigravity {
-			return domain.DefaultAntigravityModelMapping
+			return antigravityDefaultModelMapping()
 		}
 		if a.Platform == domain.PlatformGrok {
 			return xai.DefaultModelMapping()
@@ -784,7 +784,7 @@ func (a *Account) resolveModelMapping(rawMapping map[string]any) map[string]stri
 		}
 		// Antigravity 平台使用默认映射
 		if a.Platform == domain.PlatformAntigravity {
-			return domain.DefaultAntigravityModelMapping
+			return antigravityDefaultModelMapping()
 		}
 		if a.Platform == domain.PlatformGrok {
 			return xai.DefaultModelMapping()
@@ -800,7 +800,10 @@ func (a *Account) resolveModelMapping(rawMapping map[string]any) map[string]stri
 	}
 	if len(result) > 0 {
 		if a.Platform == domain.PlatformAntigravity {
-			ensureAntigravityDefaultPassthroughs(result, antigravityDefaultPassthroughModels)
+			// With configured default models an account's own list is served as saved.
+			if !antigravityDefaultModelsConfigured() {
+				ensureAntigravityDefaultPassthroughs(result, antigravityDefaultPassthroughModels)
+			}
 			applyAntigravityGemini31ProAliases(result)
 			applyAntigravitySupersededClaudeAliases(result)
 		}
@@ -812,7 +815,7 @@ func (a *Account) resolveModelMapping(rawMapping map[string]any) map[string]stri
 		return geminicli.GoogleOneModelMapping()
 	}
 	if a.Platform == domain.PlatformAntigravity {
-		return domain.DefaultAntigravityModelMapping
+		return antigravityDefaultModelMapping()
 	}
 	if a.Platform == domain.PlatformGrok {
 		return xai.DefaultModelMapping()

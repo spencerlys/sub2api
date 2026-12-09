@@ -643,3 +643,42 @@ func TestAccountHandlerGetAvailableModels_AntigravityAllowlist(t *testing.T) {
 		})
 	}
 }
+
+// With configured default models the test dialog offers what the account serves:
+// the defaults for an account without a list, the stored list as saved otherwise.
+func TestAccountHandlerGetAvailableModels_AntigravityDefaultModels(t *testing.T) {
+	service.SetAntigravityDefaultModels([]string{"gemini-4-carbon-high,gemini-4-neon-medium"})
+	t.Cleanup(func() { service.SetAntigravityDefaultModels(nil) })
+
+	cases := []struct {
+		name        string
+		credentials map[string]any
+		want        []string
+	}{
+		{name: "no stored list", credentials: map[string]any{}, want: []string{"gemini-4-carbon-high", "gemini-4-neon-medium"}},
+		{name: "stored list", credentials: map[string]any{"model_mapping": map[string]any{
+			"gemini-4-neon-medium": "gemini-4-neon-medium", "gemini-4-hydrogen-sonar": "gemini-4-hydrogen-sonar",
+		}}, want: []string{"gemini-4-hydrogen-sonar", "gemini-4-neon-medium"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &availableModelsAdminService{
+				stubAdminService: newStubAdminService(),
+				account:          service.Account{ID: 52, Platform: service.PlatformAntigravity, Type: service.AccountTypeOAuth, Credentials: tc.credentials},
+			}
+			rec := httptest.NewRecorder()
+			setupAvailableModelsRouter(svc).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/52/models", nil))
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			var body struct {
+				Data []antigravity.ClaudeModel `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			got := make([]string, 0, len(body.Data))
+			for _, model := range body.Data {
+				got = append(got, model.ID)
+			}
+			require.ElementsMatch(t, tc.want, got)
+		})
+	}
+}

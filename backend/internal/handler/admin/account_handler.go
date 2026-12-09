@@ -2975,7 +2975,7 @@ func (h *AccountHandler) respondAvailableModels(c *gin.Context, account *service
 	// Explicit account mappings expose their request-side names to connectivity tests.
 	if account.Platform == service.PlatformAntigravity {
 		models := antigravityAccountTestModels(account.Credentials["model_mapping"])
-		if service.AntigravityModelAllowlistActive() {
+		if service.AntigravityModelListRestricted() {
 			// Offer only what the gateway would route for this account.
 			served := make([]antigravity.ClaudeModel, 0, len(models))
 			for _, model := range models {

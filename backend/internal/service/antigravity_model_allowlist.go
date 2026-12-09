@@ -4,8 +4,6 @@ import (
 	"log/slog"
 	"strings"
 	"sync/atomic"
-
-	"github.com/Wei-Shaw/sub2api/internal/domain"
 )
 
 // A deployment can limit which models its Antigravity accounts serve, whatever
@@ -26,14 +24,7 @@ var antigravityAllowedModelPrefixes atomic.Pointer[[]string]
 // Each entry may hold several comma-separated prefixes, so one environment
 // variable and a YAML list read the same. It returns the prefixes in effect.
 func SetAntigravityAllowedModelPrefixes(entries []string) []string {
-	prefixes := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		for _, part := range strings.Split(entry, ",") {
-			if part = strings.TrimSpace(part); part != "" {
-				prefixes = append(prefixes, part)
-			}
-		}
-	}
+	prefixes := splitCommaSeparatedEntries(entries)
 	if len(prefixes) == 0 {
 		antigravityAllowedModelPrefixes.Store(nil)
 		return nil
@@ -41,6 +32,27 @@ func SetAntigravityAllowedModelPrefixes(entries []string) []string {
 	antigravityAllowedModelPrefixes.Store(&prefixes)
 	slog.Info("antigravity model allowlist active", "allowed_prefixes", prefixes)
 	return prefixes
+}
+
+// splitCommaSeparatedEntries flattens entries that may each hold several
+// comma-separated values, dropping blanks and repeats and keeping the order.
+func splitCommaSeparatedEntries(entries []string) []string {
+	values := make([]string, 0, len(entries))
+	seen := make(map[string]struct{}, len(entries))
+	for _, entry := range entries {
+		for _, part := range strings.Split(entry, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			if _, dup := seen[part]; dup {
+				continue
+			}
+			seen[part] = struct{}{}
+			values = append(values, part)
+		}
+	}
+	return values
 }
 
 func antigravityModelAllowlist() []string {
@@ -92,8 +104,9 @@ func (a *Account) antigravityAllowlistDeniesAll(mapping map[string]string) bool 
 }
 
 // AntigravityDefaultModelCatalogue is the default Antigravity model mapping as
-// this deployment serves it: the whole catalogue, or the allowed part of it.
-// The admin console uses it to pre-fill the model list of a new account.
+// this deployment serves it: the configured default models or the whole
+// catalogue, limited to the allowed part. The admin console uses it to pre-fill
+// the model list of a new account.
 func AntigravityDefaultModelCatalogue() map[string]string {
-	return restrictAntigravityModelMapping(domain.DefaultAntigravityModelMapping)
+	return restrictAntigravityModelMapping(antigravityDefaultModelMapping())
 }
