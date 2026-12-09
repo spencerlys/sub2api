@@ -1247,6 +1247,11 @@ export default {
       quotaControl: {
         title: '配额控制',
         hint: '配置费用窗口、会话限制、客户端亲和等调度控制。',
+        startingTier: {
+          label: '起始限额',
+          custom: '自定义',
+          hint: '套餐未知前，新账号按 Pro 档位起步。选择档位会按「套餐档位」页保存的数值填写本表单中的并发、会话数、RPM 与 5h 费用上限。'
+        },
         windowCost: {
           label: '5h窗口费用控制',
           hint: '限制账号在5小时窗口内的费用使用',

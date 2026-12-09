@@ -438,10 +438,56 @@ export function isSubscriptionTierAccount(
 
 export type AccountPayloadKind = 'anthropic_sub' | 'bedrock' | 'antigravity' | 'standard'
 
+/** What a tier writes to an Anthropic OAuth / setup-token account. */
+export type AnthropicSubscriptionTierPayload = {
+  priority: number
+  concurrency: number
+  load_factor: number
+  extra: {
+    enable_tls_fingerprint: boolean
+    session_id_masking_enabled: true
+    max_sessions: number
+    session_idle_timeout_minutes: number
+    base_rpm: number
+    rpm_strategy: 'tiered'
+    rpm_sticky_buffer: number
+    window_cost_limit: number
+    window_cost_sticky_reserve: number
+  }
+}
+
+/**
+ * The single builder for Anthropic OAuth / setup-token tier values: the tier page
+ * applies it to existing accounts and the create dialog starts new accounts on it.
+ */
+export function buildAnthropicSubscriptionTierPayload(values: AccountTierPresetValues): AnthropicSubscriptionTierPayload {
+  const concurrency = Math.max(1, Math.round(values.concurrency || 1))
+  return {
+    priority: Math.max(1, Math.round(values.priority || 1)),
+    concurrency,
+    load_factor: Math.max(1, Math.round(values.load_factor || concurrency)),
+    extra: {
+      enable_tls_fingerprint: Boolean(values.enable_tls_fingerprint),
+      session_id_masking_enabled: true,
+      max_sessions: Math.max(0, Math.round(values.max_sessions || 0)),
+      session_idle_timeout_minutes: Math.max(1, Math.round(values.session_idle_timeout_minutes || 10)),
+      base_rpm: Math.max(0, Math.round(values.base_rpm || 0)),
+      rpm_strategy: 'tiered',
+      rpm_sticky_buffer: Math.max(0, Math.round(values.rpm_sticky_buffer || 0)),
+      window_cost_limit: Math.max(0, Number(values.window_cost_limit || 0)),
+      window_cost_sticky_reserve: Math.max(0, Number(values.window_cost_sticky_reserve || 0))
+    }
+  }
+}
+
 export function buildBulkUpdatePayloadForKind(
   kind: AccountPayloadKind,
   values: AccountTierPresetValues
 ): Record<string, unknown> {
+  if (kind === 'anthropic_sub') {
+    return buildAnthropicSubscriptionTierPayload(values)
+  }
+
   const priority = Math.max(1, Math.round(values.priority || 1))
   const concurrency = Math.max(1, Math.round(values.concurrency || 1))
   const loadFactor = Math.max(1, Math.round(values.load_factor || concurrency))
@@ -462,28 +508,6 @@ export function buildBulkUpdatePayloadForKind(
       concurrency,
       load_factor: loadFactor,
       extra: { enable_tls_fingerprint: false }
-    }
-  }
-
-  if (kind === 'anthropic_sub') {
-    const maxSessions = Math.max(0, Math.round(values.max_sessions || 0))
-    const baseRpm = Math.max(0, Math.round(values.base_rpm || 0))
-    const windowCostLimit = Math.max(0, Number(values.window_cost_limit || 0))
-    return {
-      priority,
-      concurrency,
-      load_factor: loadFactor,
-      extra: {
-        enable_tls_fingerprint: Boolean(values.enable_tls_fingerprint),
-        session_id_masking_enabled: true,
-        max_sessions: maxSessions,
-        session_idle_timeout_minutes: Math.max(1, Math.round(values.session_idle_timeout_minutes || 10)),
-        base_rpm: baseRpm,
-        rpm_strategy: 'tiered',
-        rpm_sticky_buffer: Math.max(0, Math.round(values.rpm_sticky_buffer || 0)),
-        window_cost_limit: windowCostLimit,
-        window_cost_sticky_reserve: Math.max(0, Number(values.window_cost_sticky_reserve || 0))
-      }
     }
   }
 
@@ -517,6 +541,59 @@ export function quickPresetsForAccount(account: AccountListItem): AccountTierPre
 
 export function isPresetCompatible(account: AccountListItem, presetId: AccountTierPresetId): boolean {
   return quickPresetsForAccount(account).includes(presetId)
+}
+
+/**
+ * New Anthropic OAuth / setup-token accounts start on the smallest plan. Nobody
+ * knows an account's plan until it has served traffic, and a larger plan's limits
+ * let a Pro account run past its 5-hour allowance: the cap is only checked when a
+ * request picks the account, so requests already in flight carry it over 100%.
+ * Creation paths that skip the create dialog get the same built-in values from the
+ * backend (backend/internal/service/anthropic_new_account_defaults.go, which a Go
+ * test checks against PRO above).
+ */
+export const NEW_SUBSCRIPTION_ACCOUNT_TIER: AccountTierPresetId = 'pro'
+
+/** Plan tiers an admin may start a new Anthropic OAuth / setup-token account on. */
+export const NEW_SUBSCRIPTION_ACCOUNT_TIER_CHOICES: AccountTierPresetId[] = PROVIDER_TIER_PRESETS.anthropic
+  .map((p) => p.id)
+  .filter((id) => id !== 'tier2_api')
+
+export interface NewAccountTier {
+  presetId: AccountTierPresetId
+  payload: AnthropicSubscriptionTierPayload
+}
+
+/**
+ * Starting tier of a new account, or null when the platform / type keeps the create
+ * dialog's own defaults (everything except Anthropic OAuth / setup-token). Admins
+ * get the preset as saved on the tier page and may pick another plan tier; owners
+ * always get the built-in Pro values.
+ */
+export function newAccountTier(
+  account: Pick<AccountListItem, 'platform' | 'type'>,
+  options: { isOwner: boolean; presetId?: AccountTierPresetId; presetMap?: ProviderPresetMap }
+): NewAccountTier | null {
+  if (!isAnthropicSubscriptionAccount(account)) return null
+  const requested = options.presetId ?? NEW_SUBSCRIPTION_ACCOUNT_TIER
+  const presetId =
+    !options.isOwner && NEW_SUBSCRIPTION_ACCOUNT_TIER_CHOICES.includes(requested)
+      ? requested
+      : NEW_SUBSCRIPTION_ACCOUNT_TIER
+  const builtIn = findPresetDefinition('anthropic', presetId)!.defaults
+  const values = options.isOwner ? builtIn : (options.presetMap?.anthropic[presetId] ?? builtIn)
+  return { presetId, payload: buildAnthropicSubscriptionTierPayload(values) }
+}
+
+/** Preset values as saved on the tier page in this browser; the built-ins when storage is unavailable. */
+export function loadSavedProviderPresetMap(): ProviderPresetMap {
+  let storage: Storage | undefined
+  try {
+    storage = globalThis.localStorage ?? undefined
+  } catch {
+    storage = undefined
+  }
+  return loadProviderPresetMap(storage)
 }
 
 export type TierDiffField =

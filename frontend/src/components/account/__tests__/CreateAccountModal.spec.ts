@@ -1246,9 +1246,9 @@ describe('CreateAccountModal Vertex API key auth', () => {
     const priorityInput = () =>
       wrapper.get<HTMLInputElement>('[data-tour="account-form-priority"]')
 
-    // Default open: Anthropic OAuth (Max 20x) -> concurrency 8, priority 1
-    expect(Number(concurrencyInput().element.value)).toBe(8)
-    expect(Number(priorityInput().element.value)).toBe(1)
+    // Default open: Anthropic OAuth, plan unknown -> Pro tier: concurrency 2, priority 2
+    expect(Number(concurrencyInput().element.value)).toBe(2)
+    expect(Number(priorityInput().element.value)).toBe(2)
 
     // Switch to Grok OAuth -> concurrency 1, priority 1
     await selectButtonByText(wrapper, 'Grok')

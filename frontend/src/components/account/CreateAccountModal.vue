@@ -3006,6 +3006,40 @@
           <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
             {{ t('admin.accounts.quotaControl.hint') }}
           </p>
+          <!-- Starting tier: admins may switch it; owners always start on Pro without a choice -->
+          <div v-if="!isOwner" class="mt-3" data-testid="new-account-tier">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-xs font-medium text-gray-700 dark:text-gray-300">
+                {{ t('admin.accounts.quotaControl.startingTier.label') }}
+              </span>
+              <button
+                v-for="tierId in NEW_SUBSCRIPTION_ACCOUNT_TIER_CHOICES"
+                :key="tierId"
+                type="button"
+                :data-testid="`new-account-tier-${tierId}`"
+                :aria-pressed="appliedNewAccountTier === tierId"
+                class="rounded-md border px-2 py-1 text-xs font-medium transition-colors"
+                :class="
+                  appliedNewAccountTier === tierId
+                    ? 'border-primary-500 bg-primary-50 text-primary-700 dark:border-primary-400 dark:bg-primary-900/30 dark:text-primary-300'
+                    : 'border-gray-200 bg-white text-gray-700 hover:border-primary-400 hover:text-primary-600 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200'
+                "
+                @click="applyNewAccountTier(tierId)"
+              >
+                {{ shortPresetLabel(tierId) }}
+              </button>
+              <span
+                v-if="appliedNewAccountTier === 'custom'"
+                class="text-xs text-gray-500 dark:text-gray-400"
+                data-testid="new-account-tier-custom"
+              >
+                {{ t('admin.accounts.quotaControl.startingTier.custom') }}
+              </span>
+            </div>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.accounts.quotaControl.startingTier.hint') }}
+            </p>
+          </div>
         </div>
 
         <!-- Window Cost Limit -->
@@ -4314,7 +4348,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch } from 'vue'
+import { ref, reactive, computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 
@@ -4430,6 +4464,20 @@ import {
   resolveOpenAIWSModeHintKey,
   type OpenAIWSMode
 } from '@/utils/openaiWsMode'
+import {
+  NEW_SUBSCRIPTION_ACCOUNT_TIER,
+  NEW_SUBSCRIPTION_ACCOUNT_TIER_CHOICES,
+  loadSavedProviderPresetMap,
+  newAccountTier,
+  shortPresetLabel,
+  type AccountTierPresetId
+} from '@/constants/accountTierPresets'
+import {
+  buildAnthropicLimitsExtra,
+  createFormLimitsFromTier,
+  sameCreateFormLimits,
+  type CreateFormLimits
+} from './newAccountTier'
 import OAuthAuthorizationFlow from './OAuthAuthorizationFlow.vue'
 
 // Type for exposed OAuthAuthorizationFlow component
@@ -5209,27 +5257,41 @@ const antigravityMixedChannelConfirmed = ref(false)
 const showAdvancedOAuth = ref(false)
 const showGeminiHelpDialog = ref(false)
 
-// Quota control state (Anthropic OAuth/SetupToken only) — calibrated for Max 20x / Ultra 20x
-const windowCostEnabled = ref(false)
-const windowCostLimit = ref<number | null>(null)
-const windowCostStickyReserve = ref<number | null>(null)
-const sessionLimitEnabled = ref(true)
-const maxSessions = ref<number | null>(8)
-const sessionIdleTimeout = ref<number | null>(10)
-const rpmLimitEnabled = ref(true)
-const baseRpm = ref<number | null>(80)
-const rpmStrategy = ref<'tiered' | 'sticky_exempt'>('tiered')
-const rpmStickyBuffer = ref<number | null>(15)
+// A new Anthropic OAuth / setup-token account's plan is unknown, so it starts on the
+// Pro tier (an admin may pick another; owners always get the built-in Pro values).
+// The values come from the builder the tier page applies, saved overrides included.
+const newAccountTierId = ref<AccountTierPresetId>(NEW_SUBSCRIPTION_ACCOUNT_TIER)
+const tierPresetMap = shallowRef(loadSavedProviderPresetMap())
+const newAccountTierLimits = (): CreateFormLimits => {
+  const tier = newAccountTier(
+    { platform: 'anthropic', type: 'oauth' },
+    { isOwner: isOwner.value, presetId: newAccountTierId.value, presetMap: tierPresetMap.value }
+  )
+  return createFormLimitsFromTier(tier!.payload)
+}
+const initialTierLimits = newAccountTierLimits()
+
+// Quota control state (Anthropic OAuth/SetupToken only)
+const windowCostEnabled = ref(initialTierLimits.windowCostEnabled)
+const windowCostLimit = ref<number | null>(initialTierLimits.windowCostLimit)
+const windowCostStickyReserve = ref<number | null>(initialTierLimits.windowCostStickyReserve)
+const sessionLimitEnabled = ref(initialTierLimits.sessionLimitEnabled)
+const maxSessions = ref<number | null>(initialTierLimits.maxSessions)
+const sessionIdleTimeout = ref<number | null>(initialTierLimits.sessionIdleTimeout)
+const rpmLimitEnabled = ref(initialTierLimits.rpmLimitEnabled)
+const baseRpm = ref<number | null>(initialTierLimits.baseRpm)
+const rpmStrategy = ref<'tiered' | 'sticky_exempt'>(initialTierLimits.rpmStrategy)
+const rpmStickyBuffer = ref<number | null>(initialTierLimits.rpmStickyBuffer)
 const userMsgQueueMode = ref('')
 const umqModeOptions = computed(() => [
   { value: '', label: t('admin.accounts.quotaControl.rpmLimit.umqModeOff') },
   { value: 'throttle', label: t('admin.accounts.quotaControl.rpmLimit.umqModeThrottle') },
   { value: 'serialize', label: t('admin.accounts.quotaControl.rpmLimit.umqModeSerialize') },
 ])
-const tlsFingerprintEnabled = ref(true)
+const tlsFingerprintEnabled = ref(initialTierLimits.tlsFingerprintEnabled)
 const tlsFingerprintProfileId = ref<number | null>(null)
 const tlsFingerprintProfiles = ref<{ id: number; name: string }[]>([])
-const sessionIdMaskingEnabled = ref(true)
+const sessionIdMaskingEnabled = ref(initialTierLimits.sessionIdMaskingEnabled)
 const cacheTTLOverrideEnabled = ref(false)
 const cacheTTLOverrideTarget = ref<string>('5m')
 const customBaseUrlEnabled = ref(false)
@@ -5365,6 +5427,10 @@ const defaultSchedulingTierForAccount = (
   openCodeMode: string,
   agType: string
 ): { concurrency: number; loadFactor: number | null; priority: number } => {
+  if (platform === 'anthropic' && category === 'oauth-based') {
+    const limits = newAccountTierLimits()
+    return { concurrency: limits.concurrency, loadFactor: limits.loadFactor, priority: limits.priority }
+  }
   if (platform === 'grok' && category === 'oauth-based') {
     return { concurrency: 1, loadFactor: null, priority: 1 }
   }
@@ -5395,9 +5461,9 @@ const form = reactive({
   type: 'oauth' as AccountType, // Will be 'oauth', 'setup-token', or 'apikey'
   credentials: {} as Record<string, unknown>,
   proxy_id: null as number | null,
-  concurrency: 8,
-  load_factor: 15 as number | null,
-  priority: 1,
+  concurrency: initialTierLimits.concurrency,
+  load_factor: initialTierLimits.loadFactor as number | null,
+  priority: initialTierLimits.priority,
   rate_multiplier: 1,
   group_ids: [] as number[],
   expires_at: null as number | null
@@ -5417,6 +5483,57 @@ watch(
       form.priority = tier.priority
     }
   }
+)
+
+const currentCreateFormLimits = (): CreateFormLimits => ({
+  priority: form.priority,
+  concurrency: form.concurrency,
+  loadFactor: form.load_factor,
+  tlsFingerprintEnabled: tlsFingerprintEnabled.value,
+  sessionIdMaskingEnabled: sessionIdMaskingEnabled.value,
+  sessionLimitEnabled: sessionLimitEnabled.value,
+  maxSessions: maxSessions.value,
+  sessionIdleTimeout: sessionIdleTimeout.value,
+  rpmLimitEnabled: rpmLimitEnabled.value,
+  baseRpm: baseRpm.value,
+  rpmStrategy: rpmStrategy.value,
+  rpmStickyBuffer: rpmStickyBuffer.value,
+  windowCostEnabled: windowCostEnabled.value,
+  windowCostLimit: windowCostLimit.value,
+  windowCostStickyReserve: windowCostStickyReserve.value
+})
+
+// Loads a plan tier's limits into the dialog: on open / reset (Pro) and when an admin
+// picks another tier. Re-reads the tier page's saved values each time.
+const applyNewAccountTier = (presetId: AccountTierPresetId) => {
+  tierPresetMap.value = loadSavedProviderPresetMap()
+  newAccountTierId.value = isOwner.value ? NEW_SUBSCRIPTION_ACCOUNT_TIER : presetId
+  const limits = newAccountTierLimits()
+  if (form.platform === 'anthropic' && accountCategory.value === 'oauth-based') {
+    form.priority = limits.priority
+    form.concurrency = limits.concurrency
+    form.load_factor = limits.loadFactor
+    concurrencyTouched.value = false
+    loadFactorTouched.value = false
+    priorityTouched.value = false
+  }
+  tlsFingerprintEnabled.value = limits.tlsFingerprintEnabled
+  sessionIdMaskingEnabled.value = limits.sessionIdMaskingEnabled
+  sessionLimitEnabled.value = limits.sessionLimitEnabled
+  maxSessions.value = limits.maxSessions
+  sessionIdleTimeout.value = limits.sessionIdleTimeout
+  rpmLimitEnabled.value = limits.rpmLimitEnabled
+  baseRpm.value = limits.baseRpm
+  rpmStrategy.value = limits.rpmStrategy
+  rpmStickyBuffer.value = limits.rpmStickyBuffer
+  windowCostEnabled.value = limits.windowCostEnabled
+  windowCostLimit.value = limits.windowCostLimit
+  windowCostStickyReserve.value = limits.windowCostStickyReserve
+}
+
+// The tier the limit fields still match; 'custom' once one of them is edited by hand.
+const appliedNewAccountTier = computed<AccountTierPresetId | 'custom'>(() =>
+  sameCreateFormLimits(currentCreateFormLimits(), newAccountTierLimits()) ? newAccountTierId.value : 'custom'
 )
 
 // Helper to check if current type needs OAuth flow
@@ -5467,6 +5584,8 @@ watch(
   () => props.show,
   (newVal) => {
     if (newVal) {
+      // Pick up tier values saved on the tier page since the dialog was last reset.
+      applyNewAccountTier(NEW_SUBSCRIPTION_ACCOUNT_TIER)
       // Load TLS fingerprint profiles (admin-only endpoint)
       if (!isOwner.value) {
         adminAPI.tlsFingerprintProfiles.list()
@@ -6018,9 +6137,6 @@ const resetForm = () => {
   form.type = 'oauth'
   form.credentials = {}
   form.proxy_id = null
-  form.concurrency = 8
-  form.load_factor = 15
-  form.priority = 1
   form.rate_multiplier = 1
   form.group_ids = []
   form.expires_at = null
@@ -6092,21 +6208,10 @@ const resetForm = () => {
   anthropicPassthroughEnabled.value = false
   anthropicAPIKeyAuthScheme.value = 'x_api_key'
   webSearchEmulationMode.value = 'default'
-  // Reset quota control state to Max 20x / Ultra 20x subscription protection defaults
-  windowCostEnabled.value = false
-  windowCostLimit.value = null
-  windowCostStickyReserve.value = null
-  sessionLimitEnabled.value = true
-  maxSessions.value = 8
-  sessionIdleTimeout.value = 10
-  rpmLimitEnabled.value = true
-  baseRpm.value = 80
-  rpmStrategy.value = 'tiered'
-  rpmStickyBuffer.value = 15
+  // Scheduling and quota limits go back to the Pro tier (platform is Anthropic OAuth again)
+  applyNewAccountTier(NEW_SUBSCRIPTION_ACCOUNT_TIER)
   userMsgQueueMode.value = ''
-  tlsFingerprintEnabled.value = true
   tlsFingerprintProfileId.value = null
-  sessionIdMaskingEnabled.value = true
   cacheTTLOverrideEnabled.value = false
   cacheTTLOverrideTarget.value = '5m'
   customBaseUrlEnabled.value = false
@@ -7710,6 +7815,33 @@ const handleGrokExchange = async (authCode: string) => {
 }
 
 // Anthropic OAuth 授权码兑换
+// Extra of a new Anthropic OAuth / setup-token account: token metadata, the dialog's
+// limits (a switched-off limit is sent as 0) and the Anthropic-only options.
+const buildAnthropicOAuthExtra = (tokenInfo: Record<string, unknown>): Record<string, unknown> => {
+  const extra: Record<string, unknown> = {
+    ...(oauth.buildExtraInfo(tokenInfo) || {}),
+    ...buildAnthropicLimitsExtra(currentCreateFormLimits(), tlsFingerprintProfileId.value)
+  }
+
+  // UMQ mode（独立于 RPM）
+  if (userMsgQueueMode.value) {
+    extra.user_msg_queue_mode = userMsgQueueMode.value
+  }
+
+  // Add cache TTL override settings
+  if (cacheTTLOverrideEnabled.value) {
+    extra.cache_ttl_override_enabled = true
+    extra.cache_ttl_override_target = cacheTTLOverrideTarget.value
+  }
+
+  // Add custom base URL settings
+  if (customBaseUrlEnabled.value && customBaseUrl.value.trim()) {
+    extra.custom_base_url_enabled = true
+    extra.custom_base_url = customBaseUrl.value.trim()
+  }
+  return extra
+}
+
 const handleAnthropicExchange = async (authCode: string) => {
   if (!authCode.trim() || !oauth.sessionId.value) return
 
@@ -7729,67 +7861,7 @@ const handleAnthropicExchange = async (authCode: string) => {
       ...proxyConfig
     })
 
-    // Build extra with quota control settings
-    const baseExtra = oauth.buildExtraInfo(tokenInfo) || {}
-    const extra: Record<string, unknown> = { ...baseExtra }
-
-    // Add window cost limit settings
-    if (windowCostEnabled.value && windowCostLimit.value != null && windowCostLimit.value > 0) {
-      extra.window_cost_limit = windowCostLimit.value
-      extra.window_cost_sticky_reserve = windowCostStickyReserve.value ?? 10
-    }
-
-    // Add session limit settings (0 signals explicit opt-out to backend default)
-    if (sessionLimitEnabled.value && maxSessions.value != null && maxSessions.value > 0) {
-      extra.max_sessions = maxSessions.value
-      extra.session_idle_timeout_minutes = sessionIdleTimeout.value ?? 10
-    } else {
-      extra.max_sessions = 0
-    }
-
-    // Add RPM limit settings (0 signals explicit opt-out to backend default)
-    if (rpmLimitEnabled.value) {
-      const DEFAULT_BASE_RPM = 80
-      extra.base_rpm = (baseRpm.value != null && baseRpm.value > 0)
-        ? baseRpm.value
-        : DEFAULT_BASE_RPM
-      extra.rpm_strategy = rpmStrategy.value
-      if (rpmStickyBuffer.value != null && rpmStickyBuffer.value > 0) {
-        extra.rpm_sticky_buffer = rpmStickyBuffer.value
-      }
-    } else {
-      extra.base_rpm = 0
-    }
-
-    // UMQ mode（独立于 RPM）
-    if (userMsgQueueMode.value) {
-      extra.user_msg_queue_mode = userMsgQueueMode.value
-    }
-
-    // Add TLS fingerprint settings
-    if (tlsFingerprintEnabled.value) {
-      extra.enable_tls_fingerprint = true
-      if (tlsFingerprintProfileId.value) {
-        extra.tls_fingerprint_profile_id = tlsFingerprintProfileId.value
-      }
-    } else {
-      extra.enable_tls_fingerprint = false
-    }
-
-    // Add session ID masking settings
-    extra.session_id_masking_enabled = sessionIdMaskingEnabled.value
-
-    // Add cache TTL override settings
-    if (cacheTTLOverrideEnabled.value) {
-      extra.cache_ttl_override_enabled = true
-      extra.cache_ttl_override_target = cacheTTLOverrideTarget.value
-    }
-
-    // Add custom base URL settings
-    if (customBaseUrlEnabled.value && customBaseUrl.value.trim()) {
-      extra.custom_base_url_enabled = true
-      extra.custom_base_url = customBaseUrl.value.trim()
-    }
+    const extra = buildAnthropicOAuthExtra(tokenInfo)
 
     const credentials: Record<string, unknown> = { ...tokenInfo }
     applyInterceptWarmup(credentials, interceptWarmupRequests.value, 'create')
@@ -7864,67 +7936,7 @@ const handleCookieAuth = async (sessionKey: string) => {
           ...proxyConfig
         })
 
-        // Build extra with quota control settings
-        const baseExtra = oauth.buildExtraInfo(tokenInfo) || {}
-        const extra: Record<string, unknown> = { ...baseExtra }
-
-        // Add window cost limit settings
-        if (windowCostEnabled.value && windowCostLimit.value != null && windowCostLimit.value > 0) {
-          extra.window_cost_limit = windowCostLimit.value
-          extra.window_cost_sticky_reserve = windowCostStickyReserve.value ?? 10
-        }
-
-        // Add session limit settings (0 signals explicit opt-out to backend default)
-        if (sessionLimitEnabled.value && maxSessions.value != null && maxSessions.value > 0) {
-          extra.max_sessions = maxSessions.value
-          extra.session_idle_timeout_minutes = sessionIdleTimeout.value ?? 10
-        } else {
-          extra.max_sessions = 0
-        }
-
-        // Add RPM limit settings (0 signals explicit opt-out to backend default)
-        if (rpmLimitEnabled.value) {
-          const DEFAULT_BASE_RPM = 80
-          extra.base_rpm = (baseRpm.value != null && baseRpm.value > 0)
-            ? baseRpm.value
-            : DEFAULT_BASE_RPM
-          extra.rpm_strategy = rpmStrategy.value
-          if (rpmStickyBuffer.value != null && rpmStickyBuffer.value > 0) {
-            extra.rpm_sticky_buffer = rpmStickyBuffer.value
-          }
-        } else {
-          extra.base_rpm = 0
-        }
-
-        // UMQ mode（独立于 RPM）
-        if (userMsgQueueMode.value) {
-          extra.user_msg_queue_mode = userMsgQueueMode.value
-        }
-
-        // Add TLS fingerprint settings
-        if (tlsFingerprintEnabled.value) {
-          extra.enable_tls_fingerprint = true
-          if (tlsFingerprintProfileId.value) {
-            extra.tls_fingerprint_profile_id = tlsFingerprintProfileId.value
-          }
-        } else {
-          extra.enable_tls_fingerprint = false
-        }
-
-        // Add session ID masking settings
-        extra.session_id_masking_enabled = sessionIdMaskingEnabled.value
-
-        // Add cache TTL override settings
-        if (cacheTTLOverrideEnabled.value) {
-          extra.cache_ttl_override_enabled = true
-          extra.cache_ttl_override_target = cacheTTLOverrideTarget.value
-        }
-
-        // Add custom base URL settings
-        if (customBaseUrlEnabled.value && customBaseUrl.value.trim()) {
-          extra.custom_base_url_enabled = true
-          extra.custom_base_url = customBaseUrl.value.trim()
-        }
+        const extra = buildAnthropicOAuthExtra(tokenInfo)
 
         const accountName = keys.length > 1 ? `${form.name} #${i + 1}` : form.name
 

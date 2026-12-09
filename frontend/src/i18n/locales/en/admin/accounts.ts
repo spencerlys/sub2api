@@ -1134,6 +1134,11 @@ export default {
       quotaControl: {
         title: 'Quota Control',
         hint: 'Configure cost window, session limits, client affinity and other scheduling controls.',
+        startingTier: {
+          label: 'Starting limits',
+          custom: 'Custom',
+          hint: 'A new account starts on Pro limits until its plan is known. A tier sets the concurrency, sessions, RPM and 5h cost cap in this form, with the values saved under Account Tiers.'
+        },
         windowCost: {
           label: '5h Window Cost Limit',
           hint: 'Limit account cost usage within the 5-hour window',

@@ -137,7 +137,7 @@ export default {
       other: '其他 API'
     },
     providerHints: {
-      anthropic: 'Claude Pro / Max 订阅、Setup Token、API Key 与 Bedrock。会话数、RPM、5h 费用控制仅对 OAuth / Setup Token 生效。新建 OAuth 账号由后端按 Max 20x 参数创建但不含 5h 上限，添加账号后请在此应用档位。',
+      anthropic: 'Claude Pro / Max 订阅、Setup Token、API Key 与 Bedrock。会话数、RPM、5h 费用控制仅对 OAuth / Setup Token 生效。新建 OAuth / Setup Token 账号按 Pro 档位（以此处保存的数值为准）起步，确认套餐后再在此升档。',
       antigravity: '与 Anthropic 隔离：低并发、不使用 TLS 指纹。新 Antigravity 账号从「新号预热」起步，稳定数天后再上调。',
       openai: 'ChatGPT Plus / Pro OAuth 与 OpenAI API Key。',
       gemini: 'Gemini CLI OAuth（Google AI Pro / Ultra）、AI Studio 与 Vertex Key。',

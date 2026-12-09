@@ -137,7 +137,7 @@ export default {
       other: 'Other APIs'
     },
     providerHints: {
-      anthropic: 'Claude Pro / Max subscriptions, setup tokens, API keys and Bedrock. Session, RPM and 5h spend controls apply to OAuth / setup-token accounts. New OAuth accounts are created with the Max 20x values but no 5h cap; apply a tier after adding an account.',
+      anthropic: 'Claude Pro / Max subscriptions, setup tokens, API keys and Bedrock. Session, RPM and 5h spend controls apply to OAuth / setup-token accounts. New OAuth / setup-token accounts start on the Pro values (as saved here); move an account up once its plan is known.',
       antigravity: 'Separate from Anthropic: low concurrency, no TLS fingerprint. New Antigravity accounts start on Warmup; raise them only after a few clean days.',
       openai: 'ChatGPT Plus / Pro OAuth and OpenAI API keys.',
       gemini: 'Gemini CLI OAuth (Google AI Pro / Ultra), AI Studio and Vertex keys.',
