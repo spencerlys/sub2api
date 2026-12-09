@@ -253,6 +253,15 @@ export default {
       setPrivacy: '设置隐私',
       subscriptionAbnormal: '异常',
       subscriptionExpires: '到期',
+      planEstimate: {
+        ariaLabel: '估算套餐：{plan}',
+        title: '根据本网关的流量估算，并非 Anthropic 返回的套餐信息。',
+        evidence:
+          '在 {start} 开始的 5 小时窗口内，本网关按官方价格处理了 {cost} 的请求，Anthropic 报告该窗口已用 {utilization}，据此推算一个完整窗口约为 {full}。',
+        measuredAt: '测量时间：{time}。',
+        reference: '完整窗口参考值：Pro 约 $27，Max 5x 约 $135，Max 20x 约 $550。',
+        caveat: '如果该账号也在本网关之外使用，估算结果会偏低。'
+      },
       // 容量状态提示
       capacity: {
         windowCost: {

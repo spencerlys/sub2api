@@ -228,6 +228,12 @@
           </template>
           <template #cell-name="{ row, value }">
             <div class="flex flex-col">
+              <AccountPlanLabel
+                class="mb-0.5"
+                :platform="row.platform"
+                :plan-type="getAccountPlanLabelType(row)"
+                :estimate="row.plan_estimate"
+              />
               <div class="flex items-center gap-1">
                 <HelpTooltip
                   v-if="accountHomepageUrl(row)"
@@ -275,17 +281,13 @@
           <template #cell-platform_type="{ row }">
             <div class="flex min-w-0 flex-col gap-1">
               <div class="flex flex-wrap items-center gap-1">
+                <!-- The plan is shown once, above the account name; the badge keeps its expiry line. -->
                 <PlatformTypeBadge :platform="row.platform" :type="row.type"
                   :auth-mode="getOpenAIAuthMode(row)"
                   :plan-type="getAccountPlanType(row)"
+                  hide-plan
                   :privacy-mode="row.extra?.privacy_mode || row.parent_privacy_mode"
                   :subscription-expires-at="row.credentials?.subscription_expires_at || row.parent_subscription_expires_at" />
-                <span
-                  v-if="getAntigravityTierLabel(row)"
-                  :class="['inline-block rounded px-1.5 py-0.5 text-[10px] font-medium', getAntigravityTierClass(row)]"
-                >
-                  {{ getAntigravityTierLabel(row) }}
-                </span>
               </div>
               <div
                 v-if="getOpenAICompactMeta(row)"
@@ -546,6 +548,8 @@ import AccountCapacityCell from '@/components/account/AccountCapacityCell.vue'
 import UpstreamBillingRateCell from '@/components/account/UpstreamBillingRateCell.vue'
 import AccountPriorityCell from '@/components/account/AccountPriorityCell.vue'
 import PlatformTypeBadge from '@/components/common/PlatformTypeBadge.vue'
+import AccountPlanLabel from '@/components/account/AccountPlanLabel.vue'
+import { antigravityTierPlanType } from '@/utils/accountPlan'
 import Icon from '@/components/icons/Icon.vue'
 import ErrorPassthroughRulesModal from '@/components/admin/ErrorPassthroughRulesModal.vue'
 import TLSFingerprintProfilesModal from '@/components/admin/TLSFingerprintProfilesModal.vue'
@@ -1798,14 +1802,12 @@ function getAntigravityTierFromRow(row: any): string | null {
   return null
 }
 
-function getAntigravityTierLabel(row: any): string | null {
-  const tier = getAntigravityTierFromRow(row)
-  switch (tier) {
-    case 'free-tier': return t('admin.accounts.tier.free')
-    case 'g1-pro-tier': return t('admin.accounts.tier.pro')
-    case 'g1-ultra-tier': return t('admin.accounts.tier.ultra')
-    default: return null
-  }
+// Plan shown above the account name. Antigravity may only have its
+// load_code_assist tier, or a legacy tier id saved as plan_type.
+function getAccountPlanLabelType(row: any): string | undefined {
+  const reported = getAccountPlanType(row)
+  if (row?.platform !== 'antigravity') return reported
+  return antigravityTierPlanType(reported) || reported || antigravityTierPlanType(getAntigravityTierFromRow(row)) || undefined
 }
 
 // 账号显示邮箱:优先账号自身(extra/credentials),影子账号回退母账号 parent_email。
@@ -1865,16 +1867,6 @@ function getOpenAICompactTitle(row: any): string {
   const label = getOpenAICompactMeta(row)?.label || ''
   if (!checkedAt) return label
   return `${label} | ${t('admin.accounts.openai.compactLastChecked')}: ${formatDateTime(new Date(checkedAt))}`
-}
-
-function getAntigravityTierClass(row: any): string {
-  const tier = getAntigravityTierFromRow(row)
-  switch (tier) {
-    case 'free-tier': return 'bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-gray-300'
-    case 'g1-pro-tier': return 'bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-300'
-    case 'g1-ultra-tier': return 'bg-purple-100 text-purple-600 dark:bg-purple-900/40 dark:text-purple-300'
-    default: return ''
-  }
 }
 
 const OWNER_HIDDEN_COLUMNS = new Set(['select', 'rate_multiplier', 'upstream_billing_rate'])

@@ -31,20 +31,20 @@
       </span>
     </div>
     <!-- Row 2: Plan type + Privacy mode (only if either exists) -->
-    <div v-if="planLabel || privacyBadge" class="inline-flex items-center overflow-hidden rounded-md">
-      <span v-if="planLabel" :class="['inline-flex items-center gap-1 px-1.5 py-1', planBadgeClass]">
+    <div v-if="visiblePlanLabel || privacyBadge" class="inline-flex items-center overflow-hidden rounded-md">
+      <span v-if="visiblePlanLabel" :class="['inline-flex items-center gap-1 px-1.5 py-1', planBadgeClass]">
         <GrokFreeIcon
-          v-if="isGrokFreePlan"
+          v-if="planIcon === 'grok-free'"
           data-testid="grok-free-plan-icon"
         />
         <Icon
-          v-else-if="planIconName"
-          :name="planIconName"
+          v-else-if="planIcon === 'bolt'"
+          name="bolt"
           size="xs"
           data-testid="grok-plan-icon"
           aria-hidden="true"
         />
-        <span>{{ planLabel }}</span>
+        <span>{{ visiblePlanLabel }}</span>
       </span>
       <span
         v-if="privacyBadge"
@@ -69,7 +69,13 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AccountPlatform, AccountType } from '@/types'
 import { platformLabel as sharedPlatformLabel } from '@/utils/platformColors'
-import { normalizePlanType, openAIPlanTypeLabel } from '@/utils/planType'
+import {
+  isFreePlanType,
+  platformTypeChipClass,
+  reportedPlanChipClass,
+  reportedPlanIcon,
+  reportedPlanLabel
+} from '@/utils/accountPlan'
 import GrokFreeIcon from './GrokFreeIcon.vue'
 import PlatformIcon from './PlatformIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -81,6 +87,8 @@ interface Props {
   type: AccountType
   authMode?: string
   planType?: string
+  /** Leave the plan to another label (the accounts table shows it above the name). */
+  hidePlan?: boolean
   privacyMode?: string
   subscriptionExpiresAt?: string
 }
@@ -114,66 +122,11 @@ const typeLabel = computed(() => {
   }
 })
 
-const normalizedPlanType = computed(() => normalizePlanType(props.planType))
-
-const planLabel = computed(() => {
-  if (!normalizedPlanType.value) return ''
-  // ChatGPT 档位命名（Pro 100 / Pro 200 / Pro 500、Business / Business Premium）只适用于
-  // OpenAI：Antigravity 与 Grok 各自的 pro/team 沿用下面的通用标签。
-  if (props.platform === 'openai') {
-    const label = openAIPlanTypeLabel(props.planType)
-    if (label) return label
-  }
-  switch (normalizedPlanType.value) {
-    case 'plus':
-      return 'Plus'
-    case 'team':
-      return 'Team'
-    case 'chatgptpro':
-    case 'pro':
-      return 'Pro'
-    case 'free':
-    case 'basic':
-      return props.platform === 'grok' ? 'Grok Free' : 'Free'
-    case 'supergrok':
-      return 'SuperGrok'
-    case 'supergroklite':
-      return 'SuperGrok Lite'
-    case 'supergrokplus':
-      return 'SuperGrok Plus'
-    case 'supergrokheavy':
-      return 'SuperGrok Heavy'
-    case 'heavy':
-      return 'Heavy'
-    case 'xbasic':
-      return 'X Basic'
-    case 'abnormal':
-      return t('admin.accounts.subscriptionAbnormal')
-    default:
-      return props.planType
-  }
-})
-
-const isGrokFreePlan = computed(() =>
-  props.platform === 'grok' &&
-  (normalizedPlanType.value === 'free' ||
-    normalizedPlanType.value === 'basic' ||
-    normalizedPlanType.value === 'xbasic')
+const visiblePlanLabel = computed(() =>
+  props.hidePlan ? '' : reportedPlanLabel(props.platform, props.planType, t('admin.accounts.subscriptionAbnormal'))
 )
 
-const planIconName = computed<'bolt' | null>(() => {
-  if (props.platform !== 'grok') return null
-  // Paid Grok tiers (SuperGrok / Heavy) share the bolt mark; free uses GrokFreeIcon.
-  if (
-    normalizedPlanType.value === 'supergrok' ||
-    normalizedPlanType.value === 'supergrokheavy' ||
-    normalizedPlanType.value === 'heavy' ||
-    normalizedPlanType.value.includes('heavy')
-  ) {
-    return 'bolt'
-  }
-  return null
-})
+const planIcon = computed(() => reportedPlanIcon(props.platform, props.planType))
 
 const platformClass = computed(() => {
   if (props.platform === 'anthropic') {
@@ -203,85 +156,14 @@ const platformClass = computed(() => {
   return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400'
 })
 
-const typeClass = computed(() => {
-  if (props.platform === 'anthropic') {
-    return 'bg-orange-100 text-orange-600 dark:bg-orange-900/30 dark:text-orange-400'
-  }
-  if (props.platform === 'openai') {
-    return 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400'
-  }
-  if (props.platform === 'antigravity') {
-    return 'bg-purple-100 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400'
-  }
-  if (props.platform === 'grok') {
-    return 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'
-  }
-  if (props.platform === 'kimi') {
-    return 'bg-pink-100 text-pink-600 dark:bg-pink-900/30 dark:text-pink-400'
-  }
-  if (props.platform === 'zhipu') {
-    return 'bg-indigo-100 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-400'
-  }
-  if (props.platform === 'deepseek') {
-    return 'bg-teal-100 text-teal-600 dark:bg-teal-900/30 dark:text-teal-400'
-  }
-  if (props.platform === 'minimax') {
-    return 'bg-rose-100 text-rose-600 dark:bg-rose-900/30 dark:text-rose-400'
-  }
-  return 'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400'
-})
+const typeClass = computed(() => platformTypeChipClass(props.platform))
 
-const planBadgeClass = computed(() => {
-  if (normalizedPlanType.value === 'abnormal') {
-    return 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400'
-  }
-  // Free stays muted gray; paid Grok tiers get distinct colors.
-  if (
-    normalizedPlanType.value === 'free' ||
-    normalizedPlanType.value === 'basic' ||
-    normalizedPlanType.value === 'xbasic'
-  ) {
-    return 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
-  }
-  if (props.platform === 'grok' && normalizedPlanType.value) {
-    // Heavy / SuperGrok Heavy → purple
-    if (normalizedPlanType.value.includes('heavy')) {
-      return 'bg-purple-100 text-purple-600 dark:bg-purple-900/30 dark:text-purple-300'
-    }
-    // SuperGrok → cyan
-    if (normalizedPlanType.value.includes('supergrok')) {
-      return 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-300'
-    }
-    // Any other non-free Grok plan (future tiers) → amber so it still stands out
-    return 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
-  }
-  // OpenAI / other paid plan labels: keep readable distinction from free gray
-  if (normalizedPlanType.value === 'plus') {
-    return 'bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300'
-  }
-  if (normalizedPlanType.value === 'team' || normalizedPlanType.value === 'selfservebusinessprolite' ||
-    (props.platform === 'openai' && ['selfservebusinessusagebased', 'business', 'enterprise', 'ent26', 'enterprisecbpautomation', 'enterprisecbpusagebased', 'edu', 'eduplus', 'edupro'].includes(normalizedPlanType.value))) {
-    return 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300'
-  }
-  if (
-    normalizedPlanType.value === 'pro' ||
-    normalizedPlanType.value === 'chatgptpro' ||
-    normalizedPlanType.value === 'prolite' ||
-    (props.platform === 'openai' && normalizedPlanType.value === 'promax')
-  ) {
-    return 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300'
-  }
-  return typeClass.value
-})
+const planBadgeClass = computed(() => reportedPlanChipClass(props.platform, props.planType))
 
 // Subscription expiration label (non-free only)
 const expiresLabel = computed(() => {
   if (!props.subscriptionExpiresAt || !props.planType) return ''
-  if (
-    normalizedPlanType.value === 'free' ||
-    normalizedPlanType.value === 'basic' ||
-    normalizedPlanType.value === 'xbasic'
-  ) return ''
+  if (isFreePlanType(props.planType)) return ''
   try {
     const d = new Date(props.subscriptionExpiresAt)
     if (isNaN(d.getTime())) return ''

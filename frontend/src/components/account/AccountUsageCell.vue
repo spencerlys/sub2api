@@ -227,20 +227,12 @@
         <span :title="t('usage.accountBilled')">A ${{ formatKeyCost }}</span>
         <span v-if="todayStats.user_cost != null" :title="t('usage.userBilled')"> · U ${{ formatKeyUserCost }}</span>
       </div>
-      <!-- 账户类型徽章 -->
-      <div v-if="antigravityTierLabel" class="mb-1 flex items-center gap-1">
-        <span
-          :class="[
-            'inline-block rounded px-1.5 py-0.5 text-[10px] font-medium',
-            antigravityTierClass
-          ]"
-        >
-          {{ antigravityTierLabel }}
-        </span>
+      <!-- 套餐标签显示在账号名称上方；这里只保留不合格账户警告 -->
+      <div v-if="hasIneligibleTiers" class="mb-1 flex items-center gap-1">
         <!-- 不合格账户警告图标 -->
         <span
-          v-if="hasIneligibleTiers"
           class="group relative cursor-help"
+          data-testid="antigravity-ineligible-warning"
         >
           <svg
             class="h-3.5 w-3.5 text-red-500"
@@ -1093,28 +1085,6 @@ const aiCreditsDisplay = computed(() => {
   return total.toFixed(0)
 })
 
-// Antigravity 账户类型（从 load_code_assist 响应中提取）
-const antigravityTier = computed(() => {
-  const extra = props.account.extra as Record<string, unknown> | undefined
-  if (!extra) return null
-
-  const loadCodeAssist = extra.load_code_assist as Record<string, unknown> | undefined
-  if (!loadCodeAssist) return null
-
-  // 优先取 paidTier，否则取 currentTier
-  const paidTier = loadCodeAssist.paidTier as Record<string, unknown> | undefined
-  if (paidTier && typeof paidTier.id === 'string') {
-    return paidTier.id
-  }
-
-  const currentTier = loadCodeAssist.currentTier as Record<string, unknown> | undefined
-  if (currentTier && typeof currentTier.id === 'string') {
-    return currentTier.id
-  }
-
-  return null
-})
-
 // Gemini 账户类型（从 credentials 中提取）
 const geminiTier = computed(() => {
   if (props.account.platform !== 'gemini') return null
@@ -1481,34 +1451,6 @@ const grokRetryAfterLabel = computed(() => {
   if (seconds < 60) return `${seconds}s`
   const minutes = Math.ceil(seconds / 60)
   return `${minutes}m`
-})
-
-// 账户类型显示标签
-const antigravityTierLabel = computed(() => {
-  switch (antigravityTier.value) {
-    case 'free-tier':
-      return t('admin.accounts.tier.free')
-    case 'g1-pro-tier':
-      return t('admin.accounts.tier.pro')
-    case 'g1-ultra-tier':
-      return t('admin.accounts.tier.ultra')
-    default:
-      return null
-  }
-})
-
-// 账户类型徽章样式
-const antigravityTierClass = computed(() => {
-  switch (antigravityTier.value) {
-    case 'free-tier':
-      return 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
-    case 'g1-pro-tier':
-      return 'bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-300'
-    case 'g1-ultra-tier':
-      return 'bg-purple-100 text-purple-600 dark:bg-purple-900/40 dark:text-purple-300'
-    default:
-      return ''
-  }
 })
 
 // 检测账户是否有不合格状态（ineligibleTiers）

@@ -1286,6 +1286,23 @@ export interface GrokModelDiagnostics {
   mappings: GrokModelDiagnosticItem[]
 }
 
+/**
+ * Display-only Claude plan estimate (Anthropic OAuth / setup-token accounts).
+ * Anthropic does not report the plan, so the backend derives it from the list-price
+ * cost this gateway served in a 5-hour window divided by the window's utilisation.
+ */
+export interface ClaudePlanEstimate {
+  plan: 'pro' | 'max_5x' | 'max_20x'
+  /** window_cost_usd / utilization: implied list-price size of a full 5h window */
+  full_window_usd: number
+  /** list-price USD served from window_start up to measured_at */
+  window_cost_usd: number
+  /** Anthropic's 0-1 reading of the window at measured_at */
+  utilization: number
+  window_start: string
+  measured_at: string
+}
+
 export interface Account {
   id: number
   name: string
@@ -1300,6 +1317,7 @@ export interface Account {
   credentials_status?: Record<string, boolean>
   ollama_cloud_usage?: OllamaCloudUsageState
   opencode_go_usage?: OpenCodeGoUsageState
+  plan_estimate?: ClaudePlanEstimate | null
   // Extra fields including Codex usage, OpenAI compact capability, and model-level rate limits.
   extra?: (CodexUsageSnapshot & OpenAICompactState & {
     model_rate_limits?: Record<string, { rate_limited_at: string; rate_limit_reset_at: string }>

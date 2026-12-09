@@ -409,6 +409,15 @@ export default {
       setPrivacy: 'Set Privacy',
       subscriptionAbnormal: 'Abnormal',
       subscriptionExpires: 'Expires',
+      planEstimate: {
+        ariaLabel: 'Estimated plan: {plan}',
+        title: 'Estimated from this gateway\'s traffic, not reported by Anthropic.',
+        evidence:
+          'In the 5-hour window that started {start}, this gateway served {cost} at list price while Anthropic reported {utilization} of the window used. A full window is therefore about {full}.',
+        measuredAt: 'Measured {time}.',
+        reference: 'Typical full window: Pro about $27, Max 5x about $135, Max 20x about $550.',
+        caveat: 'Reads low if the account is also used outside this gateway.'
+      },
       // Capacity status tooltips
       capacity: {
         windowCost: {
