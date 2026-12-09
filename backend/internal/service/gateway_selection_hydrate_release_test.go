@@ -22,7 +22,7 @@ func TestNewSelectionResult_HydrateErrorReleasesSlotAndSession(t *testing.T) {
 	cancel() // GetAccount 在已取消的 ctx 上返回错误，模拟 hydrate 失败
 
 	released := 0
-	selection, err := svc.newSelectionResult(ctx, acc, true, func() { released++ }, nil)
+	selection, err := svc.newSelectionResult(ctx, nil, acc, true, func() { released++ }, nil)
 
 	require.Error(t, err)
 	require.Nil(t, selection)

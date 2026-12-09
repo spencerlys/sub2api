@@ -74,7 +74,7 @@ func newTestAccountWithTLS(platform, accType string, enabled bool) *Account {
 
 func TestAllConcretePlatformsSupportTLSAndHeaderOverridesExceptBedrock(t *testing.T) {
 	concretePlatforms := domain.ConcretePlatformIDs()
-	require.Len(t, concretePlatforms, 13)
+	require.Len(t, concretePlatforms, 14)
 
 	accountTypes := []string{
 		AccountTypeAPIKey,
