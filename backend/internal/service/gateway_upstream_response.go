@@ -176,7 +176,7 @@ func (s *GatewayService) isThinkingBlockSignatureError(respBody []byte) bool {
 
 	// 检测 thinking block 顺序/类型错误
 	// 例如: "Expected `thinking` or `redacted_thinking`, but found `text`"
-	if strings.Contains(msg, "expected") && (strings.Contains(msg, "thinking") || strings.Contains(msg, "redacted_thinking")) {
+	if isThinkingBlockOrderError(msg) {
 		logger.LegacyPrintf("service.gateway", "[SignatureCheck] Detected thinking block type error")
 		return true
 	}
@@ -207,6 +207,23 @@ func (s *GatewayService) isThinkingBlockSignatureError(respBody []byte) bool {
 	}
 
 	return false
+}
+
+// isThinkingBlockOrderError reports Anthropic's "Expected `thinking` or
+// `redacted_thinking`, but found `text`" error. msg must already be lower-case.
+// It must not match other errors that merely mention "expected" and a word
+// containing "thinking", such as an unsupported context_management edit type:
+// "... does not match any of the expected tags: 'clear_thinking_20251015', ...".
+// Retrying those without thinking cannot fix them and only adds requests.
+func isThinkingBlockOrderError(msg string) bool {
+	if strings.Contains(msg, "expected `thinking`") ||
+		strings.Contains(msg, "expected `redacted_thinking`") ||
+		strings.Contains(msg, "expected thinking") ||
+		strings.Contains(msg, "expected redacted_thinking") {
+		return true
+	}
+	return strings.Contains(msg, "but found") &&
+		(strings.Contains(msg, "`thinking`") || strings.Contains(msg, "`redacted_thinking`"))
 }
 
 func (s *GatewayService) shouldFailoverOn400(respBody []byte) bool {

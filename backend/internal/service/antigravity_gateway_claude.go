@@ -503,7 +503,7 @@ func isSignatureRelatedError(respBody []byte) bool {
 
 	// Also detect thinking block structural errors:
 	// "Expected `thinking` or `redacted_thinking`, but found `text`"
-	if strings.Contains(msg, "expected") && (strings.Contains(msg, "thinking") || strings.Contains(msg, "redacted_thinking")) {
+	if isThinkingBlockOrderError(msg) {
 		return true
 	}
 
