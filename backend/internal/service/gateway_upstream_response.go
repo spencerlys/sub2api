@@ -800,6 +800,10 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		return nil, errors.New("streaming not supported")
 	}
 
+	// 记录返回给客户端的 thinking signature（仅 Anthropic 平台 + claude 模型；异步、不阻塞流）。
+	sigRecorder := s.newThinkingSignatureRecorder(account, mappedModel)
+	defer sigRecorder.Finish()
+
 	usage := &ClaudeUsage{}
 	var firstTokenMs *int
 	scanner := bufio.NewScanner(resp.Body)
@@ -965,6 +969,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		if dataLine == "" {
 			return []string{strings.Join(lines, "\n") + "\n\n"}, "", nil, nil
 		}
+		sigRecorder.ObserveString(dataLine)
 
 		if dataLine == "[DONE]" {
 			sawTerminalEvent = true
@@ -1699,6 +1704,10 @@ func (s *GatewayService) handleNonStreamingResponse(ctx context.Context, resp *h
 	}
 
 	body = reverseToolNamesIfPresent(c, body)
+
+	if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
+		s.recordResponseThinkingSignatures(account, mappedModel, body)
+	}
 
 	// 写入响应
 	c.Data(resp.StatusCode, contentType, body)
