@@ -492,19 +492,9 @@ func (h *ConcurrencyHelper) waitForSlotWithPingTimeout(c *gin.Context, slotType 
 
 		case <-pingCh:
 			// Send ping to keep connection alive
-			if !*streamStarted {
-				c.Header("Content-Type", "text/event-stream")
-				c.Header("Cache-Control", "no-cache")
-				c.Header("Connection", "keep-alive")
-				c.Header("X-Accel-Buffering", "no")
-				*streamStarted = true
-			}
-			written, err := fmt.Fprint(c.Writer, string(h.pingFormat))
-			if err != nil {
+			if err := h.writeWaitPing(c, flusher, streamStarted); err != nil {
 				return nil, err
 			}
-			recordGatewayStreamHeartbeat(c, written)
-			flusher.Flush()
 
 		case <-timer.C:
 			// Try to acquire slot
@@ -518,6 +508,70 @@ func (h *ConcurrencyHelper) waitForSlotWithPingTimeout(c *gin.Context, slotType 
 			}
 			backoff = nextBackoff(backoff)
 			timer.Reset(backoff)
+		}
+	}
+}
+
+// writeWaitPing writes one wait-period SSE ping. The first ping commits the SSE
+// response headers and sets *streamStarted.
+func (h *ConcurrencyHelper) writeWaitPing(c *gin.Context, flusher http.Flusher, streamStarted *bool) error {
+	if !*streamStarted {
+		c.Header("Content-Type", "text/event-stream")
+		c.Header("Cache-Control", "no-cache")
+		c.Header("Connection", "keep-alive")
+		c.Header("X-Accel-Buffering", "no")
+		*streamStarted = true
+	}
+	written, err := fmt.Fprint(c.Writer, string(h.pingFormat))
+	if err != nil {
+		return err
+	}
+	recordGatewayStreamHeartbeat(c, written)
+	flusher.Flush()
+	return nil
+}
+
+// pollWithPing calls try every interval until it returns true, the budget is
+// spent or the client goes away. Streaming requests keep receiving the same
+// wait-period SSE pings as a slot wait. It reports whether try succeeded.
+// try must only do local work (it re-runs account selection); it is never
+// called after the budget is spent.
+func (h *ConcurrencyHelper) pollWithPing(c *gin.Context, budget, interval time.Duration, isStream bool, streamStarted *bool, try func() bool) bool {
+	if budget <= 0 || interval <= 0 {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), budget)
+	defer cancel()
+
+	var flusher http.Flusher
+	var pingCh <-chan time.Time
+	if h != nil && isStream && h.pingFormat != "" && h.pingInterval > 0 {
+		if f, ok := c.Writer.(http.Flusher); ok {
+			flusher = f
+			pingTicker := time.NewTicker(h.pingInterval)
+			defer pingTicker.Stop()
+			pingCh = pingTicker.C
+		}
+	}
+
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-pingCh:
+			if err := h.writeWaitPing(c, flusher, streamStarted); err != nil {
+				return false
+			}
+		case <-timer.C:
+			if ctx.Err() != nil {
+				return false
+			}
+			if try() {
+				return true
+			}
+			timer.Reset(interval)
 		}
 	}
 }

@@ -696,6 +696,8 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 		}
 		h.releaseAccountSessions(sessionSlotAccounts, sessionKey)
 	}()
+	// 首次选号「无可用账号」时的有界等待重选每个请求最多一次（no_account_wait_timeout）。
+	noAccountWaitUsed := false
 
 	for {
 		fs := NewFailoverState(h.maxAccountSwitches, hasBoundSession)
@@ -729,6 +731,23 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				}
 			}
 			selection, err := h.gatewayService.SelectAccountWithLoadAwareness(selectCtx, schedAPIKey.GroupID, sessionKey, schedReqModel, fs.FailedAccountIDs, parsedReq.MetadataUserID, subject.UserID)
+			// 首次选号无可用账号（多为并发/会话/RPM 等运行时占满）：在配置的时长内每 500ms
+			// 重新选号（仅本地调度，不发上游），流式请求照常收到等待 ping。永久原因不等待。
+			if err != nil && !noAccountWaitUsed && len(fs.FailedAccountIDs) == 0 && c.Request.Context().Err() == nil && h.cfg != nil {
+				if budget := noAccountWaitBudget(c.Request.Context(), h.cfg.Gateway.Scheduling.NoAccountWaitTimeout, err, h.gatewayService, currentAPIKey.GroupID, reqModel, platform); budget > 0 {
+					noAccountWaitUsed = true
+					reqLog.Info("gateway.no_available_account_wait", zap.Duration("budget", budget), zap.Error(err))
+					waitStart := time.Now()
+					h.concurrencyHelper.pollWithPing(c, budget, noAccountRetryInterval, reqStream, &streamStarted, func() bool {
+						selection, err = h.gatewayService.SelectAccountWithLoadAwareness(selectCtx, schedAPIKey.GroupID, sessionKey, schedReqModel, fs.FailedAccountIDs, parsedReq.MetadataUserID, subject.UserID)
+						return err == nil || !errors.Is(err, service.ErrNoAvailableAccounts)
+					})
+					reqLog.Info("gateway.no_available_account_wait_done",
+						zap.Bool("selected", err == nil),
+						zap.Duration("waited", time.Since(waitStart)),
+					)
+				}
+			}
 			if err != nil {
 				if failoverClientGone(c) {
 					reqLog.Info("gateway.account_select_aborted_client_disconnected", zap.Error(err))

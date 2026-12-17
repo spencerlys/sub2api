@@ -615,6 +615,13 @@ gateway:
     # Fallback max waiting queue size
     # 兜底最大排队长度
     fallback_max_waiting: 100
+    # When the FIRST account selection finds no available account, re-run
+    # selection every 500ms for up to this long (local scheduling only, nothing
+    # is sent upstream; streams keep receiving wait pings). Permanent reasons
+    # (model not supported, no accounts in group) never wait. 0 = off (default).
+    # 首次选号即「无可用账号」时，在该时长内每 500ms 重新选号（仅本地调度，不发上游请求，
+    # 流式请求照常收到等待 ping）；模型不支持、分组无账号等永久原因不等待。0 = 关闭（默认）。
+    no_account_wait_timeout: 0s
     # Prefer the account whose session window resets soonest (use-it-or-lose-it).
     # 负载感知选择时优先用尽「会话窗口最早重置」的账号；false 保持
     # 原有「优先级 → 负载率 → LRU」行为（默认）。

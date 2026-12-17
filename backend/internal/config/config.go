@@ -1626,6 +1626,12 @@ type GatewaySchedulingConfig struct {
 	// 兜底层账户选择策略: "last_used"(按最后使用时间排序，默认) 或 "random"(随机)
 	FallbackSelectionMode string `mapstructure:"fallback_selection_mode"`
 
+	// NoAccountWaitTimeout 首次选号即「无可用账号」时，在该时长内每 500ms 重新选号一次
+	// （只做本地 Redis/DB 调度，不发上游请求），等其他请求释放并发/会话/RPM 等占用。
+	// 模型不受支持、分组无账号、已知冷却超过该时长等永久/长时原因不等待。
+	// 0（默认）关闭，保持立即返回错误。
+	NoAccountWaitTimeout time.Duration `mapstructure:"no_account_wait_timeout"`
+
 	// PreferSoonestReset 开启后，负载感知选择会优先选用「会话窗口最早重置」的账号
 	// （use-it-or-lose-it：先用尽即将重置的账号，保留重置时间还很久的账号）。
 	// 默认 false，保持原有「优先级 → 负载率 → LRU」行为不变。
@@ -2773,6 +2779,7 @@ func setDefaults() {
 	viper.SetDefault("gateway.scheduling.fallback_wait_timeout", 30*time.Second)
 	viper.SetDefault("gateway.scheduling.fallback_max_waiting", 100)
 	viper.SetDefault("gateway.scheduling.fallback_selection_mode", "last_used")
+	viper.SetDefault("gateway.scheduling.no_account_wait_timeout", time.Duration(0))
 	viper.SetDefault("gateway.scheduling.prefer_soonest_reset", false)
 	viper.SetDefault("gateway.scheduling.load_batch_enabled", true)
 	viper.SetDefault("gateway.scheduling.load_batch_cache_ttl_ms", 200)
@@ -3944,6 +3951,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Gateway.Scheduling.FallbackMaxWaiting <= 0 {
 		return fmt.Errorf("gateway.scheduling.fallback_max_waiting must be positive")
+	}
+	if c.Gateway.Scheduling.NoAccountWaitTimeout < 0 {
+		return fmt.Errorf("gateway.scheduling.no_account_wait_timeout must be non-negative")
 	}
 	if c.Gateway.Scheduling.LoadBatchCacheTTLMS < 0 {
 		return fmt.Errorf("gateway.scheduling.load_batch_cache_ttl_ms must be non-negative")
