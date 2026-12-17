@@ -23,19 +23,20 @@ import (
 //
 // Bucket rules (offset = calibrated injected tokens):
 //   - Client sent no cache_control anywhere: the official API would report no
-//     cache buckets, so everything is reported as input:
+//     cache buckets (the gateway's own breakpoints caused them), so usage is
+//     reported and billed exactly as the official API would:
 //     input = input + cache_read + cache_creation - offset, both caches 0.
-//     This is only done when cache_read <= offset: moving cache reads into input
-//     raises the price of those tokens, and with cache_read <= offset the
-//     subtracted offset always outweighs that (assuming cache write price >=
-//     input price >= cache read price). Otherwise the bucket rule below is used.
-//   - Otherwise the injected blocks sit at the very start of the prompt, inside
-//     any cached prefix: subtract from cache_read if it can absorb the offset,
-//     else from cache_creation (1h part first, then 5m), else from input.
-//   - If nothing can absorb the full offset, nothing is changed.
+//     This can bill more than the upstream-reported split (cache reads become
+//     input); price parity with the official API is the requirement.
+//   - Client sent cache_control: the injected blocks sit at the very start of
+//     the prompt, inside any cached prefix: subtract from cache_read if it can
+//     absorb the offset, else from cache_creation (1h part first, then 5m),
+//     else from input.
+//   - If the offset cannot be absorbed (total below the offset, or no bucket
+//     large enough), nothing is changed. No bucket ever goes negative.
 //
-// Every rule only removes tokens or moves cache-read tokens bounded by the
-// offset, so the bill never exceeds the unadjusted bill.
+// Without an applicable offset (no entry, template hash mismatch, flag off)
+// no adjuster exists, so usage is never folded without the offset.
 
 const injectedUsageAdjusterKey = "injected_prompt_usage_adjuster"
 
@@ -76,8 +77,11 @@ func planInjectedUsageAdjustment(u injectedUsageCounts, offset int, clientCacheC
 	if offset <= 0 || u.Input < 0 || u.CacheRead < 0 || u.CacheCreation < 0 || u.Creation5m < 0 || u.Creation1h < 0 {
 		return injectedUsagePlan{}, false
 	}
-	if !clientCacheControl && u.CacheRead <= offset && u.Input+u.CacheRead+u.creationTotal() >= offset {
-		return injectedUsagePlan{mode: injectedUsageModeCollapse}, true
+	if !clientCacheControl {
+		if u.Input+u.CacheRead+u.creationTotal() >= offset {
+			return injectedUsagePlan{mode: injectedUsageModeCollapse}, true
+		}
+		return injectedUsagePlan{}, false
 	}
 	if u.CacheRead >= offset {
 		return injectedUsagePlan{mode: injectedUsageModeCacheRead}, true

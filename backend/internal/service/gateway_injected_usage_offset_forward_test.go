@@ -274,6 +274,30 @@ func TestForwardInjectedUsageOffset(t *testing.T) {
 			require.Equal(t, injectedUsageCounts{Input: 20 + 1600 - injectedUsageTestOffset}, visible)
 		})
 
+		t.Run(name+"/client sent no cache_control, large cache_read: still billed as official input", func(t *testing.T) {
+			cachePayload := func(stream bool) string {
+				if stream {
+					return injectedUsageStreamPayload(20, 100, 9000)
+				}
+				return injectedUsageJSONPayload(20, 100, 9000)
+			}
+			out := runInjectedUsageForward(t, injectedUsageForwardCase{groupFlag: true, stream: stream, requestBody: injectedUsageThirdPartyRequest, upstreamPayload: cachePayload})
+			visible := requireBilledEqualsClientVisible(t, out, stream)
+			require.Equal(t, injectedUsageCounts{Input: 20 + 100 + 9000 - injectedUsageTestOffset}, visible)
+		})
+
+		t.Run(name+"/client sent no cache_control, hash mismatch: caches not folded", func(t *testing.T) {
+			cachePayload := func(stream bool) string {
+				if stream {
+					return injectedUsageStreamPayload(20, 100, 9000)
+				}
+				return injectedUsageJSONPayload(20, 100, 9000)
+			}
+			out := runInjectedUsageForward(t, injectedUsageForwardCase{groupFlag: true, storedHash: strings.Repeat("0", 64), stream: stream, requestBody: injectedUsageThirdPartyRequest, upstreamPayload: cachePayload})
+			require.Equal(t, cachePayload(stream), out.clientBody)
+			require.Equal(t, 9000, out.result.Usage.CacheReadInputTokens)
+		})
+
 		t.Run(name+"/client sent cache_control: offset taken from cache_read", func(t *testing.T) {
 			req := `{"model":"claude-sonnet-4-6","stream":STREAM,"max_tokens":64,"messages":[{"role":"user","content":[{"type":"text","text":"hello there","cache_control":{"type":"ephemeral"}}]}]}`
 			cachePayload := func(stream bool) string {

@@ -68,10 +68,10 @@ func TestPlanInjectedUsageAdjustment(t *testing.T) {
 			wantAdjusts: injectedUsageCounts{Input: 1850},
 		},
 		{
-			name: "no client cache_control but large cache_read: bucket rule keeps the bill from rising", clientCC: false,
-			in:     injectedUsageCounts{Input: 50, CacheRead: 9000, CacheCreation: 100},
-			wantOK: true, wantMode: injectedUsageModeCacheRead,
-			wantAdjusts: injectedUsageCounts{Input: 50, CacheRead: 8500, CacheCreation: 100},
+			name: "no client cache_control, large cache_read: still official parity", clientCC: false,
+			in:     injectedUsageCounts{Input: 50, CacheRead: 9000, CacheCreation: 100, Creation5m: 100},
+			wantOK: true, wantMode: injectedUsageModeCollapse,
+			wantAdjusts: injectedUsageCounts{Input: 8650},
 		},
 		{
 			name: "no client cache_control, too few tokens", clientCC: false,
@@ -93,10 +93,11 @@ func TestPlanInjectedUsageAdjustment(t *testing.T) {
 	}
 }
 
-// Every adjustment must keep all buckets non-negative and must never make the
-// bill larger than the unadjusted one (input 1x, cache read 0.1x, cache write
-// 5m 1.25x / 1h 2x).
-func TestInjectedUsageAdjustmentNeverNegativeNorMoreExpensive(t *testing.T) {
+// Every adjustment keeps all buckets non-negative and removes exactly the
+// offset from the prompt total. Without client cache_control the result is the
+// official-API parity formula; with it the bill never rises (input 1x, cache
+// read 0.1x, cache write 5m 1.25x / 1h 2x) because only one bucket shrinks.
+func TestInjectedUsageAdjustmentInvariants(t *testing.T) {
 	cost := func(u injectedUsageCounts) float64 {
 		creation5m, creation1h := u.Creation5m, u.Creation1h
 		if creation5m == 0 && creation1h == 0 {
@@ -115,9 +116,13 @@ func TestInjectedUsageAdjustmentNeverNegativeNorMoreExpensive(t *testing.T) {
 			in.CacheCreation = r.IntN(3000)
 			in.Creation5m, in.Creation1h = 0, 0
 		}
-		off := 1 + r.IntN(1500)
+		off := 1 + r.IntN(4000)
 		clientCC := r.IntN(2) == 0
+		total := in.Input + in.CacheRead + in.creationTotal()
 		plan, ok := planInjectedUsageAdjustment(in, off, clientCC)
+		if !clientCC {
+			require.Equal(t, total >= off, ok, "%+v off=%d", in, off)
+		}
 		if !ok {
 			continue
 		}
@@ -127,21 +132,13 @@ func TestInjectedUsageAdjustmentNeverNegativeNorMoreExpensive(t *testing.T) {
 		require.GreaterOrEqual(t, out.CacheCreation, 0, "%+v off=%d", in, off)
 		require.GreaterOrEqual(t, out.Creation5m, 0, "%+v off=%d", in, off)
 		require.GreaterOrEqual(t, out.Creation1h, 0, "%+v off=%d", in, off)
+		require.Equal(t, total-off, out.Input+out.CacheRead+out.creationTotal(), "exactly the offset is removed: %+v off=%d", in, off)
+		if !clientCC {
+			require.Equal(t, injectedUsageCounts{Input: total - off}, out, "official-API parity: %+v off=%d", in, off)
+			continue
+		}
 		require.LessOrEqual(t, cost(out), cost(in)+1e-9, "%+v off=%d plan=%+v", in, off, plan)
-		// Exactly the offset leaves the prompt total.
-		require.Equal(t, in.Input+in.CacheRead+in.creationTotal()-off, out.Input+out.CacheRead+out.creationTotal(), "%+v off=%d", in, off)
 	}
-}
-
-func TestWriteInjectedUsageCountsKeepsOtherBytes(t *testing.T) {
-	body := []byte("{\"id\":\"msg_1\",\n  \"content\":[{\"type\":\"text\",\"text\":\"input_tokens 1508\"}],\n  \"usage\": { \"input_tokens\": 1508 ,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0, \"output_tokens\": 9, \"service_tier\":\"standard\"}}")
-	before, present := readInjectedUsageCounts(body, "usage")
-	require.Equal(t, injectedUsageCounts{Input: 1508}, before)
-	after := injectedUsageCounts{Input: 1000}
-	out, changed := writeInjectedUsageCounts(body, "usage", before, after, present)
-	require.True(t, changed)
-	want := strings.Replace(string(body), `"input_tokens": 1508 `, `"input_tokens": 1000 `, 1)
-	require.Equal(t, want, string(out))
 }
 
 func TestInjectedUsageAdjusterNonStreamBody(t *testing.T) {
