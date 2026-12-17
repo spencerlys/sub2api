@@ -498,7 +498,8 @@ func TestAnthropicModelNotFoundQuorum(t *testing.T) {
 		want          bool
 	}{
 		{0, 0, false}, {0, 5, false}, {1, 1, true}, {2, 2, true},
-		{2, 3, false}, {3, 4, false}, {9, 10, true}, {19, 20, true}, {20, 21, true}, {18, 21, false},
+		{2, 3, false}, {3, 4, true}, {3, 6, false}, {5, 10, false}, {6, 10, true},
+		{16, 21, true}, {2, 20, false}, {10, 21, false},
 	} {
 		if got := anthropicModelNotFoundQuorum(tc.cooled, tc.total); got != tc.want {
 			t.Fatalf("quorum(%d,%d)=%v want %v", tc.cooled, tc.total, got, tc.want)

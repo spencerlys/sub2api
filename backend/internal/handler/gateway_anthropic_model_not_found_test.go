@@ -454,7 +454,7 @@ func TestGatewayModelsHidesAnthropicNotFoundModels(t *testing.T) {
 	require.Contains(t, rec.Body.String(), "claude-haiku-4-5-20251001")
 }
 
-// One candidate excluded for an unrelated reason (e.g. a proxy outage) must not
+// Candidates excluded for unrelated reasons (e.g. a proxy outage) must not
 // turn a retired model's 404 back into a 503, and the request must not sit in
 // the no-account wait first. A minority of 404s still reads as capacity.
 func TestGatewayMessagesAnthropicModelNotFound_QuorumOfCandidates(t *testing.T) {
@@ -466,9 +466,9 @@ func TestGatewayMessagesAnthropicModelNotFound_QuorumOfCandidates(t *testing.T) 
 		want404 bool
 	}{
 		{name: "19 of 20 cooled", cooled: 19, other: 1, want404: true},
-		{name: "9 of 10 cooled", cooled: 9, other: 1, want404: true},
-		{name: "3 of 4 cooled keeps 503", cooled: 3, other: 1},
-		{name: "2 of 10 cooled keeps 503", cooled: 2, other: 8},
+		{name: "16 of 21 cooled (production case)", cooled: 16, other: 5, want404: true},
+		{name: "half cooled keeps 503", cooled: 5, other: 5},
+		{name: "2 of 20 cooled keeps 503 (gated model)", cooled: 2, other: 18},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var accounts []*service.Account

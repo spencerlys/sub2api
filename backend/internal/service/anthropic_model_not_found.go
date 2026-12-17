@@ -564,11 +564,13 @@ func (s *GatewayService) AnthropicModelNotFoundOnAllCandidates(ctx context.Conte
 }
 
 // anthropicModelNotFoundQuorum is true when the "model does not exist"
-// cooldowns cover the group: every candidate, or at least 3 of them and at
-// least 90%. Without it, one account that is briefly unschedulable for an
-// unrelated reason (proxy down, token refresh) turned Anthropic's 404 back
-// into a 503 for a retired model. A minority of 404s (plan or verification
-// gated models) still reads as a capacity problem.
+// cooldowns cover the group: every candidate, or at least 3 of them and more
+// than half. It is only consulted once no candidate could be selected, so a
+// candidate without the cooldown is already blocked for another reason (proxy
+// down, token refresh, rate window). Requiring every candidate turned
+// Anthropic's 404 for a retired model back into a 503 (production: 16 of 21
+// accounts reported it). A minority of 404s (plan or verification gated
+// models, e.g. 2 of 20 accounts) still reads as a capacity problem.
 func anthropicModelNotFoundQuorum(cooled, total int) bool {
 	if cooled == 0 || total == 0 {
 		return false
@@ -576,7 +578,7 @@ func anthropicModelNotFoundQuorum(cooled, total int) bool {
 	if cooled == total {
 		return true
 	}
-	return cooled >= 3 && cooled*10 >= total*9
+	return cooled >= 3 && cooled*2 > total
 }
 
 // FilterAnthropicNotFoundModels drops models Anthropic reported as not
