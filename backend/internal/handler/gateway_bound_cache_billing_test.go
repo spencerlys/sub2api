@@ -19,8 +19,9 @@ import (
 
 // TestGatewayMessagesForceCacheBillingFollowsServingAccount covers #9298: a
 // sticky request that fails over and ends on its originally bound account is
-// billed with that account's real usage, while ending on another account still
-// reclassifies input as cache reads.
+// billed with that account's real usage. Anthropic accounts report their real
+// cache hits, so ending on another Anthropic account is billed as reported too
+// (no input -> cache_read reclassification), and the client sees the same usage.
 func TestGatewayMessagesForceCacheBillingFollowsServingAccount(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	const boundID, otherID = int64(9801), int64(9802)
@@ -33,7 +34,6 @@ func TestGatewayMessagesForceCacheBillingFollowsServingAccount(t *testing.T) {
 		boundStatus      int
 		otherStatus      int
 		wantSeen         []int64
-		wantForced       bool
 	}{
 		{
 			name: "back on the bound account", bound: boundID, boundUnavailable: true,
@@ -43,7 +43,7 @@ func TestGatewayMessagesForceCacheBillingFollowsServingAccount(t *testing.T) {
 		{
 			name: "switched off the bound account", bound: boundID,
 			boundStatus: http.StatusInternalServerError, otherStatus: http.StatusOK,
-			wantSeen: []int64{boundID, otherID}, wantForced: true,
+			wantSeen: []int64{boundID, otherID},
 		},
 		{
 			name:        "no bound session",
@@ -125,9 +125,6 @@ func TestGatewayMessagesForceCacheBillingFollowsServingAccount(t *testing.T) {
 			require.Len(t, logs, 1)
 			require.Equal(t, tt.wantSeen[len(tt.wantSeen)-1], logs[0].AccountID)
 			wantInput, wantCacheRead := 12, 0
-			if tt.wantForced {
-				wantInput, wantCacheRead = 0, 12
-			}
 			require.Equal(t, wantInput, logs[0].InputTokens)
 			require.Equal(t, wantCacheRead, logs[0].CacheReadTokens)
 			require.EqualValues(t, wantInput, gjson.GetBytes(rec.Body.Bytes(), "usage.input_tokens").Int(),
