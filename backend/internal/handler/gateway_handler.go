@@ -1250,9 +1250,13 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				var failoverErr *service.UpstreamFailoverError
 				if errors.As(err, &failoverErr) {
 					// 流式内容已写入客户端，无法撤销，禁止 failover 以防止流拼接腐化
-					if c.Writer.Size() != writerSizeBeforeForward {
+					if !gatewayForwardMayFailover(c, writerSizeBeforeForward, delegated, failoverErr) {
 						h.handleFailoverExhausted(c, failoverErr, account.Platform, true)
 						return
+					}
+					if c.Writer.Size() != writerSizeBeforeForward {
+						// 本次尝试只写过 keepalive ping：SSE 头已提交，后续错误须走流内错误帧。
+						streamStarted = true
 					}
 					action := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
 					switch action {
@@ -2374,6 +2378,22 @@ func (h *GatewayHandler) ensureForwardErrorResponse(c *gin.Context, streamStarte
 	}
 	h.handleStreamingAwareError(c, http.StatusBadGateway, "upstream_error", "Upstream request failed", streamStarted)
 	return true
+}
+
+// gatewayForwardMayFailover reports whether a failover error returned by Forward
+// may still switch accounts. Normally only when this attempt wrote nothing to
+// the client. The generic Anthropic Forward may also flag that the only bytes it
+// wrote were its own keepalive pings (no model output), so the next account can
+// still produce one clean stream. Delegated OpenAI-chain errors keep the strict
+// byte check here.
+func gatewayForwardMayFailover(c *gin.Context, writerSizeBeforeForward int, delegated bool, failoverErr *service.UpstreamFailoverError) bool {
+	if c == nil || c.Writer == nil {
+		return false
+	}
+	if c.Writer.Size() == writerSizeBeforeForward {
+		return true
+	}
+	return !delegated && failoverErr != nil && failoverErr.SafeToFailoverAfterWrite
 }
 
 // gatewayForwardErrorAlreadyCommunicated reports whether a Forward implementation

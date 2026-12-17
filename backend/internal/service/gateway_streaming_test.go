@@ -183,9 +183,13 @@ func TestHandleStreamingResponse_EmptyStream(t *testing.T) {
 
 	result, err := svc.handleStreamingResponse(context.Background(), resp, c, &Account{ID: 1}, time.Now(), "model", "model", false)
 	_ = pr.Close()
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "missing terminal event")
-	require.NotNil(t, result)
+	// 上游 200 但一个事件都没有：本次尝试零输出，换号而不是给客户端空流。
+	require.Nil(t, result)
+	var failoverErr *UpstreamFailoverError
+	require.ErrorAs(t, err, &failoverErr)
+	require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
+	require.False(t, failoverErr.RetryableOnSameAccount, "空流换到下一个账号，不在同一账号上重放")
+	require.Empty(t, rec.Body.String())
 }
 
 func TestHandleStreamingResponse_SpecialCharactersInJSON(t *testing.T) {
