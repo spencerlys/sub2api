@@ -147,6 +147,7 @@ var ProviderSet = wire.NewSet(
 	NewTLSFingerprintProfileCache,
 	NewChannelCache,
 	NewContentModerationHashCache,
+	NewThinkingSignatureCache,
 
 	// Encryptors
 	NewAESEncryptor,
