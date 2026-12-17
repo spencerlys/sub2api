@@ -484,6 +484,22 @@ func (s *BillingService) initFallbackPricing() {
 		SupportsCacheBreakdown:     true,
 	}
 
+	for model, p := range map[string]*LiteLLMModelPricing{
+		"claude-sonnet-5":   claudeSonnet5FallbackPricing,
+		"claude-mythos-5":   claudeMythos5FallbackPricing,
+		"claude-mythos-5-1": claudeMythos51FallbackPricing,
+	} {
+		s.fallbackPrices[model] = &ModelPricing{
+			InputPricePerToken:         p.InputCostPerToken,
+			OutputPricePerToken:        p.OutputCostPerToken,
+			CacheCreationPricePerToken: p.CacheCreationInputTokenCost,
+			CacheCreation5mPrice:       p.CacheCreationInputTokenCost,
+			CacheCreation1hPrice:       p.CacheCreationInputTokenCostAbove1hr,
+			CacheReadPricePerToken:     p.CacheReadInputTokenCost,
+			SupportsCacheBreakdown:     true,
+		}
+	}
+
 	// Gemini 3.1 Pro
 	s.fallbackPrices["gemini-3.1-pro"] = &ModelPricing{
 		InputPricePerToken:         2e-6,   // $2 per MTok
@@ -1264,6 +1280,15 @@ func (s *BillingService) getFallbackPricing(model string) *ModelPricing {
 	}
 	if claude.IsHaiku55(modelLower) {
 		return s.fallbackPrices["claude-haiku-5-5"]
+	}
+	if claude.IsSonnet5(modelLower) {
+		return s.fallbackPrices["claude-sonnet-5"]
+	}
+	if claude.IsMythos5(modelLower) {
+		return s.fallbackPrices["claude-mythos-5"]
+	}
+	if claude.IsMythos51(modelLower) {
+		return s.fallbackPrices["claude-mythos-5-1"]
 	}
 	if strings.Contains(modelLower, "opus") {
 		// "opus-5" 必须先判：不能用裸 "5" 匹配，否则 claude-opus-4-5 会被误判。

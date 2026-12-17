@@ -807,6 +807,14 @@ func usagePricingContext(ctx context.Context, apiKey *APIKey, quotaPlatform stri
 	return ctx
 }
 
+// forceCacheBillingApplies reports whether a sticky-session failover may bill
+// the serving account's input_tokens as cache reads. Anthropic accounts report
+// their real cache hits, and the official price is what Anthropic reports, so
+// their usage is billed as reported. Other platforms keep the mechanism.
+func forceCacheBillingApplies(account *Account) bool {
+	return account == nil || account.Platform != PlatformAnthropic
+}
+
 func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsageCoreInput) error {
 	result := input.Result
 	apiKey := input.APIKey
@@ -826,8 +834,9 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	logServiceTierBillingDowngrade("service.gateway", account, result.RequestID, ApplyForwardServiceTierBillingResolution(result))
 
 	// 强制缓存计费：将 input_tokens 转为 cache_read_input_tokens
-	// 用于粘性会话切换时的特殊计费处理
-	if input.ForceCacheBilling && result.Usage.InputTokens > 0 {
+	// 用于粘性会话切换时的特殊计费处理。Anthropic 平台按上游 usage 如实计费
+	// （见 forceCacheBillingApplies），客户端看到的 usage 与扣费一致。
+	if input.ForceCacheBilling && forceCacheBillingApplies(account) && result.Usage.InputTokens > 0 {
 		logger.LegacyPrintf("service.gateway", "force_cache_billing: %d input_tokens → cache_read_input_tokens (account=%d)",
 			result.Usage.InputTokens, account.ID)
 		result.Usage.CacheReadInputTokens += result.Usage.InputTokens
@@ -845,6 +854,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	multiplier, imageMultiplier, pricingAt := s.recordUsageMultipliers(ctx, apiKey, user, input.PricingAt)
 	billingModel := s.recordUsageBillingModel(ctx, apiKey, account, result, input.ChannelUsageFields)
 	cacheStorageCost := s.cacheStorageCost(result, billingModel)
+	webSearchCost := claudeWebSearchFee(result.Usage, billingModel)
 
 	// 确定 RequestedModel（渠道映射前的原始模型）
 	requestedModel := result.Model
@@ -897,10 +907,11 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 			// Anthropic's input_tokens excludes cache_read and cache_creation (billed separately);
 			// OpenAI gateway uses actualInputTokens which also excludes cache_read for the same reason.
 			result.Usage.billingUsageTokens(),
-			cost.TotalCost-cacheStorageCost, pricingAt,
+			cost.TotalCost-cacheStorageCost-webSearchCost, pricingAt,
 			accountStatsLongContextPricingEnabled(nil), result.upstreamPriceFactor(),
 		)
-		addCacheStorageToAccountStatsCost(usageLog, cacheStorageCost)
+		// 账号统计定价只覆盖 token 部分；存储费与 web search 按次费按官方价叠加。
+		addCacheStorageToAccountStatsCost(usageLog, cacheStorageCost+webSearchCost)
 	}
 
 	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
@@ -1148,6 +1159,17 @@ func (s *GatewayService) calculateRecordUsageCost(
 		if searchCost != nil && (searchCost.TotalCost > 0 || searchCost.ActualCost > 0) {
 			if tokenCost == nil {
 				return searchCost
+			}
+			tokenCost.TotalCost += searchCost.TotalCost
+			tokenCost.ActualCost += searchCost.ActualCost
+		}
+	}
+	// Claude 服务端 web search 按官方 $10/1000 次叠加，与 token 费用使用同一倍率。
+	if claudeWebSearchBillable(result.Usage, billingModel) {
+		price := claudeWebSearchPricePerRequest
+		if searchCost := s.billingService.CalculateWebSearchCost(result.Usage.WebSearchRequests, &price, multiplier); searchCost != nil {
+			if tokenCost == nil {
+				tokenCost = &CostBreakdown{}
 			}
 			tokenCost.TotalCost += searchCost.TotalCost
 			tokenCost.ActualCost += searchCost.ActualCost

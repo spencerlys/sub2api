@@ -358,6 +358,7 @@ func mergeAnthropicUsage(dst *ClaudeUsage, src apicompat.AnthropicUsage) {
 		hasCacheReadTokens = true
 	}
 	mergeAnthropicCacheCreationUsage(dst, src)
+	mergeTypedAnthropicServerUsage(src, dst)
 
 	// Some Anthropic-compatible providers retain OpenAI-style prompt/cache
 	// fields. Prefer those authoritative totals or hit/miss buckets over the
@@ -437,6 +438,7 @@ func mergeRawAnthropicCacheCreationUsage(node gjson.Result, dst *ClaudeUsage) {
 		usage.CacheCreation.Ephemeral1hInputTokens = &value
 	}
 	mergeAnthropicCacheCreationUsage(dst, usage)
+	mergeRawAnthropicServerUsage(node, dst)
 }
 
 func syncAnthropicResponsesUsage(state *apicompat.AnthropicEventToResponsesState, usage ClaudeUsage) {
