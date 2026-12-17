@@ -748,7 +748,13 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			selection, err := h.gatewayService.SelectAccountWithLoadAwareness(selectCtx, schedAPIKey.GroupID, sessionKey, schedReqModel, fs.FailedAccountIDs, parsedReq.MetadataUserID, subject.UserID)
 			// 首次选号无可用账号（多为并发/会话/RPM 等运行时占满）：在配置的时长内每 500ms
 			// 重新选号（仅本地调度，不发上游），流式请求照常收到等待 ping。永久原因不等待。
-			if err != nil && !noAccountWaitUsed && len(fs.FailedAccountIDs) == 0 && c.Request.Context().Err() == nil && h.cfg != nil {
+			// A model Anthropic reported as missing on (almost) every account will not
+			// free up within the wait budget: answer its 404 at once instead of waiting.
+			modelGoneOnGroup := false
+			if err != nil && errors.Is(err, service.ErrNoAvailableAccounts) && len(fs.FailedAccountIDs) == 0 && platform == service.PlatformAnthropic && !isPoolRequest && plainAnthropicGroupRequest(c, schedAPIKey) {
+				_, modelGoneOnGroup = h.gatewayService.AnthropicModelNotFoundOnAllCandidates(selectCtx, schedAPIKey.GroupID, schedReqModel)
+			}
+			if err != nil && !modelGoneOnGroup && !noAccountWaitUsed && len(fs.FailedAccountIDs) == 0 && c.Request.Context().Err() == nil && h.cfg != nil {
 				if budget := noAccountWaitBudget(c.Request.Context(), h.cfg.Gateway.Scheduling.NoAccountWaitTimeout, err, h.gatewayService, currentAPIKey.GroupID, reqModel, platform); budget > 0 {
 					noAccountWaitUsed = true
 					reqLog.Info("gateway.no_available_account_wait", zap.Duration("budget", budget), zap.Error(err))

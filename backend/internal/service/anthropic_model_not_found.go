@@ -531,6 +531,7 @@ func (s *GatewayService) AnthropicModelNotFoundOnAllCandidates(ctx context.Conte
 		return "", false
 	}
 	name := ""
+	cooled := 0
 	for _, acc := range candidates {
 		key := ""
 		for _, scope := range acc.modelRateLimitKeysForRequest(ctx, model) {
@@ -545,12 +546,37 @@ func (s *GatewayService) AnthropicModelNotFoundOnAllCandidates(ctx context.Conte
 				break
 			}
 		}
-		if key == "" || (name != "" && name != key) {
+		if key == "" {
+			// Excluded for another reason (temporarily unschedulable, RPM, ...).
+			// Tolerated as long as almost every candidate reported the model missing.
+			continue
+		}
+		if name != "" && name != key {
 			return "", false
 		}
 		name = key
+		cooled++
+	}
+	if !anthropicModelNotFoundQuorum(cooled, len(candidates)) {
+		return "", false
 	}
 	return name, name != ""
+}
+
+// anthropicModelNotFoundQuorum is true when the "model does not exist"
+// cooldowns cover the group: every candidate, or at least 3 of them and at
+// least 90%. Without it, one account that is briefly unschedulable for an
+// unrelated reason (proxy down, token refresh) turned Anthropic's 404 back
+// into a 503 for a retired model. A minority of 404s (plan or verification
+// gated models) still reads as a capacity problem.
+func anthropicModelNotFoundQuorum(cooled, total int) bool {
+	if cooled == 0 || total == 0 {
+		return false
+	}
+	if cooled == total {
+		return true
+	}
+	return cooled >= 3 && cooled*10 >= total*9
 }
 
 // FilterAnthropicNotFoundModels drops models Anthropic reported as not

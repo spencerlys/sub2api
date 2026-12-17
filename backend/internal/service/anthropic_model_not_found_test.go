@@ -491,3 +491,17 @@ func TestAnthropicNotFoundModels_ReadDoesNotBlockDuringRefresh(t *testing.T) {
 		return ok
 	}, 2*time.Second, 5*time.Millisecond)
 }
+
+func TestAnthropicModelNotFoundQuorum(t *testing.T) {
+	for _, tc := range []struct {
+		cooled, total int
+		want          bool
+	}{
+		{0, 0, false}, {0, 5, false}, {1, 1, true}, {2, 2, true},
+		{2, 3, false}, {3, 4, false}, {9, 10, true}, {19, 20, true}, {20, 21, true}, {18, 21, false},
+	} {
+		if got := anthropicModelNotFoundQuorum(tc.cooled, tc.total); got != tc.want {
+			t.Fatalf("quorum(%d,%d)=%v want %v", tc.cooled, tc.total, got, tc.want)
+		}
+	}
+}

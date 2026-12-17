@@ -453,3 +453,50 @@ func TestGatewayModelsHidesAnthropicNotFoundModels(t *testing.T) {
 	require.NotContains(t, rec.Body.String(), retiredAnthropicModel)
 	require.Contains(t, rec.Body.String(), "claude-haiku-4-5-20251001")
 }
+
+// One candidate excluded for an unrelated reason (e.g. a proxy outage) must not
+// turn a retired model's 404 back into a 503, and the request must not sit in
+// the no-account wait first. A minority of 404s still reads as capacity.
+func TestGatewayMessagesAnthropicModelNotFound_QuorumOfCandidates(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name    string
+		cooled  int
+		other   int
+		want404 bool
+	}{
+		{name: "19 of 20 cooled", cooled: 19, other: 1, want404: true},
+		{name: "9 of 10 cooled", cooled: 9, other: 1, want404: true},
+		{name: "3 of 4 cooled keeps 503", cooled: 3, other: 1},
+		{name: "2 of 10 cooled keeps 503", cooled: 2, other: 8},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var accounts []*service.Account
+			id := int64(9800)
+			for i := 0; i < tc.cooled; i++ {
+				id++
+				accounts = append(accounts, cooledAccount(id, "upstream_model_unavailable"))
+			}
+			for i := 0; i < tc.other; i++ {
+				id++
+				accounts = append(accounts, cooledAccount(id, "some_rate_limit"))
+			}
+			store := &fakePlatformModelStore{}
+			m := newModelNotFoundHarnessWith(t, store, accounts, map[int64]func() *http.Response{}, func(cfg *config.Config) {
+				cfg.Gateway.Scheduling.NoAccountWaitTimeout = 2 * time.Second
+			})
+
+			start := time.Now()
+			rec, c := m.serve(t, "/v1/messages", retiredModelMessagesBody, m.h.Messages)
+			elapsed := time.Since(start)
+
+			require.Empty(t, m.upstream.seen)
+			if tc.want404 {
+				requireAnthropicModelNotFound(t, rec, c)
+				require.Less(t, elapsed, time.Second, "a retired model must not wait for an account")
+				return
+			}
+			require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+		})
+	}
+}
