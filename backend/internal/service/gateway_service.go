@@ -678,6 +678,12 @@ type ClaudeUsage struct {
 	CacheCreation5mTokens    int // 5分钟缓存创建token（来自嵌套 cache_creation 对象）
 	CacheCreation1hTokens    int // 1小时缓存创建token（来自嵌套 cache_creation 对象）
 	ImageOutputTokens        int `json:"image_output_tokens,omitempty"`
+	// WebSearchRequests is usage.server_tool_use.web_search_requests: server-side web
+	// searches Anthropic ran (and bills per search) for this request. Stream events
+	// report a cumulative value, so the last reported value wins.
+	WebSearchRequests int `json:"-"`
+	// InferenceGeo is usage.inference_geo ("us" / "global"); "" when not reported.
+	InferenceGeo string `json:"-"`
 
 	// thinkingTokens 是 usage.output_tokens_details.thinking_tokens（output_tokens 的子集，不另计费），
 	// 只用于转 OpenAI 格式时输出 reasoning_tokens；上游给了才算数（0 也算）。
@@ -747,12 +753,21 @@ type ForwardResult struct {
 	UpstreamPriceMultiplier float64
 }
 
-// upstreamPriceFactor 返回 UpstreamPriceMultiplier，未设置时为 1。
+// upstreamPriceFactor 返回 UpstreamPriceMultiplier（未设置时为 1），再乘上游 usage 报告的
+// Claude 美国境内推理（inference_geo=us）1.1 倍价。
 func (r *ForwardResult) upstreamPriceFactor() float64 {
-	if r == nil || r.UpstreamPriceMultiplier <= 0 {
+	if r == nil {
 		return 1
 	}
-	return r.UpstreamPriceMultiplier
+	factor := 1.0
+	if r.UpstreamPriceMultiplier > 0 {
+		factor = r.UpstreamPriceMultiplier
+	}
+	servedModel := r.UpstreamModel
+	if servedModel == "" {
+		servedModel = r.Model
+	}
+	return factor * claudeInferenceGeoPriceFactor(r.Usage, servedModel)
 }
 
 // GatewayFailureStage identifies which request stage failed. The zero value is

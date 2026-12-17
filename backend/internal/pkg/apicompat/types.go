@@ -213,6 +213,15 @@ type AnthropicOutputTokensDetails struct {
 	ThinkingTokens int `json:"thinking_tokens"`
 }
 
+// AnthropicServerToolUse is Anthropic's usage.server_tool_use: counts of
+// server-side tool invocations. Pointers keep an omitted counter distinct from
+// an explicit zero.
+type AnthropicServerToolUse struct {
+	WebSearchRequests     *int `json:"web_search_requests,omitempty"`
+	WebFetchRequests      *int `json:"web_fetch_requests,omitempty"`
+	CodeExecutionRequests *int `json:"code_execution_requests,omitempty"`
+}
+
 // AnthropicUsage holds token counts in Anthropic format.
 type AnthropicUsage struct {
 	InputTokens              int                     `json:"input_tokens"`
@@ -231,6 +240,10 @@ type AnthropicUsage struct {
 	PromptTokensDetails   *AnthropicPromptTokensDetails `json:"prompt_tokens_details,omitempty"`
 	PromptCacheHitTokens  *int                          `json:"prompt_cache_hit_tokens,omitempty"`
 	PromptCacheMissTokens *int                          `json:"prompt_cache_miss_tokens,omitempty"`
+	// ServerToolUse and InferenceGeo are Anthropic's per-request billing
+	// modifiers (per-search web search fee, US-only inference premium).
+	ServerToolUse *AnthropicServerToolUse `json:"server_tool_use,omitempty"`
+	InferenceGeo  string                  `json:"inference_geo,omitempty"`
 
 	// Presence distinguishes explicit zero from missing/null; TTL details remain raw.
 	CacheCreationInputTokensPresent bool `json:"-"`

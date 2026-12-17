@@ -845,6 +845,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	multiplier, imageMultiplier, pricingAt := s.recordUsageMultipliers(ctx, apiKey, user, input.PricingAt)
 	billingModel := s.recordUsageBillingModel(ctx, apiKey, account, result, input.ChannelUsageFields)
 	cacheStorageCost := s.cacheStorageCost(result, billingModel)
+	webSearchCost := claudeWebSearchFee(result.Usage, billingModel)
 
 	// 确定 RequestedModel（渠道映射前的原始模型）
 	requestedModel := result.Model
@@ -897,10 +898,11 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 			// Anthropic's input_tokens excludes cache_read and cache_creation (billed separately);
 			// OpenAI gateway uses actualInputTokens which also excludes cache_read for the same reason.
 			result.Usage.billingUsageTokens(),
-			cost.TotalCost-cacheStorageCost, pricingAt,
+			cost.TotalCost-cacheStorageCost-webSearchCost, pricingAt,
 			accountStatsLongContextPricingEnabled(nil), result.upstreamPriceFactor(),
 		)
-		addCacheStorageToAccountStatsCost(usageLog, cacheStorageCost)
+		// 账号统计定价只覆盖 token 部分；存储费与 web search 按次费按官方价叠加。
+		addCacheStorageToAccountStatsCost(usageLog, cacheStorageCost+webSearchCost)
 	}
 
 	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
@@ -1148,6 +1150,17 @@ func (s *GatewayService) calculateRecordUsageCost(
 		if searchCost != nil && (searchCost.TotalCost > 0 || searchCost.ActualCost > 0) {
 			if tokenCost == nil {
 				return searchCost
+			}
+			tokenCost.TotalCost += searchCost.TotalCost
+			tokenCost.ActualCost += searchCost.ActualCost
+		}
+	}
+	// Claude 服务端 web search 按官方 $10/1000 次叠加，与 token 费用使用同一倍率。
+	if claudeWebSearchBillable(result.Usage, billingModel) {
+		price := claudeWebSearchPricePerRequest
+		if searchCost := s.billingService.CalculateWebSearchCost(result.Usage.WebSearchRequests, &price, multiplier); searchCost != nil {
+			if tokenCost == nil {
+				tokenCost = &CostBreakdown{}
 			}
 			tokenCost.TotalCost += searchCost.TotalCost
 			tokenCost.ActualCost += searchCost.ActualCost
