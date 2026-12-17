@@ -1199,6 +1199,12 @@ type GatewayConfig struct {
 	// 是否允许对部分 400 错误触发 failover（默认关闭以避免改变语义）
 	FailoverOn400 bool `mapstructure:"failover_on_400"`
 
+	// AnthropicModelNotFoundTTL：Anthropic OAuth 账号收到上游确定的 404
+	// not_found_error "model: <模型>" 后，把该模型在整个 Anthropic 平台标记为不存在的时长
+	// （默认 168h）。期间该模型的 /v1/messages、count_tokens 直接本地返回同样的 404，
+	// 不再拿另一个账号去上游重试；/v1/models 也不再列出它。0 表示关闭。
+	AnthropicModelNotFoundTTL time.Duration `mapstructure:"anthropic_model_not_found_ttl"`
+
 	// 账户切换最大次数（遇到上游错误时切换到其他账户的次数上限）
 	MaxAccountSwitches int `mapstructure:"max_account_switches"`
 	// Gemini 账户切换最大次数（Gemini 平台单独配置，因 API 限制更严格）
@@ -2774,6 +2780,7 @@ func setDefaults() {
 	viper.SetDefault("gateway.sse_queue_max_bytes", int64(8*1024*1024))
 	viper.SetDefault("gateway.sse_event_max_bytes", int64(0))
 	viper.SetDefault("gateway.sse_event_max_lines", 4096)
+	viper.SetDefault("gateway.anthropic_model_not_found_ttl", 7*24*time.Hour)
 	viper.SetDefault("gateway.scheduling.sticky_session_max_waiting", 3)
 	viper.SetDefault("gateway.scheduling.sticky_session_wait_timeout", 120*time.Second)
 	viper.SetDefault("gateway.scheduling.fallback_wait_timeout", 30*time.Second)
@@ -3951,6 +3958,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Gateway.Scheduling.FallbackMaxWaiting <= 0 {
 		return fmt.Errorf("gateway.scheduling.fallback_max_waiting must be positive")
+	}
+	if c.Gateway.AnthropicModelNotFoundTTL < 0 {
+		return fmt.Errorf("gateway.anthropic_model_not_found_ttl must be non-negative")
 	}
 	if c.Gateway.Scheduling.NoAccountWaitTimeout < 0 {
 		return fmt.Errorf("gateway.scheduling.no_account_wait_timeout must be non-negative")

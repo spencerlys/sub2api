@@ -594,6 +594,25 @@ func TestLoadNoAccountWaitTimeout(t *testing.T) {
 	require.ErrorContains(t, err, "no_account_wait_timeout")
 }
 
+func TestLoadAnthropicModelNotFoundTTL(t *testing.T) {
+	resetViperWithJWTSecret(t)
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, 7*24*time.Hour, cfg.Gateway.AnthropicModelNotFoundTTL)
+
+	resetViperWithJWTSecret(t)
+	t.Setenv("GATEWAY_ANTHROPIC_MODEL_NOT_FOUND_TTL", "0")
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Zero(t, cfg.Gateway.AnthropicModelNotFoundTTL, "0 turns the feature off")
+
+	resetViperWithJWTSecret(t)
+	t.Setenv("GATEWAY_ANTHROPIC_MODEL_NOT_FOUND_TTL", "72h")
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Equal(t, 72*time.Hour, cfg.Gateway.AnthropicModelNotFoundTTL)
+}
+
 func TestLoadDefaultOpenAIFirstOutputTimeoutsDisabled(t *testing.T) {
 	resetViperWithJWTSecret(t)
 

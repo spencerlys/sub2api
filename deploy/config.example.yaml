@@ -244,6 +244,14 @@ gateway:
   # 需要 gzip 压缩上游 JSON 请求体的主机白名单（空=关闭）。
   # 支持精确主机名和 "*.example.com" 通配。
   upstream_gzip_request_hosts: []
+  # When an Anthropic OAuth/setup-token account gets Anthropic's own 404
+  # not_found_error "model: <name>", that model is recorded platform-wide (Redis)
+  # for this long and requests for it are answered locally with the same 404,
+  # without contacting any account. Clear early with: DEL platform_model_unavailable:anthropic
+  # (or HDEL the model field). 0 = off.
+  # Anthropic 明确回复模型不存在（404 not_found_error "model: <name>"）时，在该时长内平台级记录该模型，
+  # 之后的请求本地返回同样的 404，不再发上游。0 = 关闭。
+  anthropic_model_not_found_ttl: 168h
   # OpenAI/Codex upstream response header timeout (seconds, 0=disabled)
   # OpenAI/Codex 等待上游响应头超时时间（秒，0=禁用本地响应头超时）
   openai_response_header_timeout: 0
