@@ -628,6 +628,20 @@ func (_c *GroupCreate) SetNillableClaudeCodeOnly(v *bool) *GroupCreate {
 	return _c
 }
 
+// SetStrictThinkingSignatures sets the "strict_thinking_signatures" field.
+func (_c *GroupCreate) SetStrictThinkingSignatures(v bool) *GroupCreate {
+	_c.mutation.SetStrictThinkingSignatures(v)
+	return _c
+}
+
+// SetNillableStrictThinkingSignatures sets the "strict_thinking_signatures" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableStrictThinkingSignatures(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetStrictThinkingSignatures(*v)
+	}
+	return _c
+}
+
 // SetFallbackGroupID sets the "fallback_group_id" field.
 func (_c *GroupCreate) SetFallbackGroupID(v int64) *GroupCreate {
 	_c.mutation.SetFallbackGroupID(v)
@@ -1201,6 +1215,10 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultClaudeCodeOnly
 		_c.mutation.SetClaudeCodeOnly(v)
 	}
+	if _, ok := _c.mutation.StrictThinkingSignatures(); !ok {
+		v := group.DefaultStrictThinkingSignatures
+		_c.mutation.SetStrictThinkingSignatures(v)
+	}
 	if _, ok := _c.mutation.ModelRoutingEnabled(); !ok {
 		v := group.DefaultModelRoutingEnabled
 		_c.mutation.SetModelRoutingEnabled(v)
@@ -1426,6 +1444,9 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.ClaudeCodeOnly(); !ok {
 		return &ValidationError{Name: "claude_code_only", err: errors.New(`ent: missing required field "Group.claude_code_only"`)}
+	}
+	if _, ok := _c.mutation.StrictThinkingSignatures(); !ok {
+		return &ValidationError{Name: "strict_thinking_signatures", err: errors.New(`ent: missing required field "Group.strict_thinking_signatures"`)}
 	}
 	if _, ok := _c.mutation.ModelRoutingEnabled(); !ok {
 		return &ValidationError{Name: "model_routing_enabled", err: errors.New(`ent: missing required field "Group.model_routing_enabled"`)}
@@ -1714,6 +1735,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ClaudeCodeOnly(); ok {
 		_spec.SetField(group.FieldClaudeCodeOnly, field.TypeBool, value)
 		_node.ClaudeCodeOnly = value
+	}
+	if value, ok := _c.mutation.StrictThinkingSignatures(); ok {
+		_spec.SetField(group.FieldStrictThinkingSignatures, field.TypeBool, value)
+		_node.StrictThinkingSignatures = value
 	}
 	if value, ok := _c.mutation.FallbackGroupID(); ok {
 		_spec.SetField(group.FieldFallbackGroupID, field.TypeInt64, value)
@@ -2728,6 +2753,18 @@ func (u *GroupUpsert) SetClaudeCodeOnly(v bool) *GroupUpsert {
 // UpdateClaudeCodeOnly sets the "claude_code_only" field to the value that was provided on create.
 func (u *GroupUpsert) UpdateClaudeCodeOnly() *GroupUpsert {
 	u.SetExcluded(group.FieldClaudeCodeOnly)
+	return u
+}
+
+// SetStrictThinkingSignatures sets the "strict_thinking_signatures" field.
+func (u *GroupUpsert) SetStrictThinkingSignatures(v bool) *GroupUpsert {
+	u.Set(group.FieldStrictThinkingSignatures, v)
+	return u
+}
+
+// UpdateStrictThinkingSignatures sets the "strict_thinking_signatures" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateStrictThinkingSignatures() *GroupUpsert {
+	u.SetExcluded(group.FieldStrictThinkingSignatures)
 	return u
 }
 
@@ -4036,6 +4073,20 @@ func (u *GroupUpsertOne) SetClaudeCodeOnly(v bool) *GroupUpsertOne {
 func (u *GroupUpsertOne) UpdateClaudeCodeOnly() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateClaudeCodeOnly()
+	})
+}
+
+// SetStrictThinkingSignatures sets the "strict_thinking_signatures" field.
+func (u *GroupUpsertOne) SetStrictThinkingSignatures(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetStrictThinkingSignatures(v)
+	})
+}
+
+// UpdateStrictThinkingSignatures sets the "strict_thinking_signatures" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateStrictThinkingSignatures() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateStrictThinkingSignatures()
 	})
 }
 
@@ -5573,6 +5624,20 @@ func (u *GroupUpsertBulk) SetClaudeCodeOnly(v bool) *GroupUpsertBulk {
 func (u *GroupUpsertBulk) UpdateClaudeCodeOnly() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateClaudeCodeOnly()
+	})
+}
+
+// SetStrictThinkingSignatures sets the "strict_thinking_signatures" field.
+func (u *GroupUpsertBulk) SetStrictThinkingSignatures(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetStrictThinkingSignatures(v)
+	})
+}
+
+// UpdateStrictThinkingSignatures sets the "strict_thinking_signatures" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateStrictThinkingSignatures() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateStrictThinkingSignatures()
 	})
 }
 

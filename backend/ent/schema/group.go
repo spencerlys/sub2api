@@ -212,6 +212,10 @@ func (Group) Fields() []ent.Field {
 		field.Bool("claude_code_only").
 			Default(false).
 			Comment("是否仅允许 Claude Code 客户端"),
+		// 严格 thinking 签名 (added by migration 255)
+		field.Bool("strict_thinking_signatures").
+			Default(false).
+			Comment("签名错误时，请求中含非本网关签发的 thinking signature 则不整流，原样返回上游 400"),
 		field.Int64("fallback_group_id").
 			Optional().
 			Nillable().

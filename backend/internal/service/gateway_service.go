@@ -919,6 +919,17 @@ type GatewayService struct {
 	tlsFPProfileService   *TLSFingerprintProfileService
 	balanceNotifyService  *BalanceNotifyService
 	userPlatformQuotaRepo UserPlatformQuotaRepository
+
+	// thinkingSignatureRegistry 记录本网关签发的 thinking signature，供 strict 分组判定；nil 时功能关闭。
+	thinkingSignatureRegistry *ThinkingSignatureRegistry
+}
+
+// SetThinkingSignatureRegistry injects the issued-signature registry (optional).
+func (s *GatewayService) SetThinkingSignatureRegistry(registry *ThinkingSignatureRegistry) {
+	if s == nil {
+		return
+	}
+	s.thinkingSignatureRegistry = registry
 }
 
 // NewGatewayService creates a new GatewayService

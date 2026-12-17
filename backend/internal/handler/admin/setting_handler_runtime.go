@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
@@ -290,17 +291,7 @@ func (h *SettingHandler) GetRectifierSettings(c *gin.Context) {
 		return
 	}
 
-	patterns := settings.APIKeySignaturePatterns
-	if patterns == nil {
-		patterns = []string{}
-	}
-	response.Success(c, dto.RectifierSettings{
-		Enabled:                  settings.Enabled,
-		ThinkingSignatureEnabled: settings.ThinkingSignatureEnabled,
-		ThinkingBudgetEnabled:    settings.ThinkingBudgetEnabled,
-		APIKeySignatureEnabled:   settings.APIKeySignatureEnabled,
-		APIKeySignaturePatterns:  patterns,
-	})
+	response.Success(c, rectifierSettingsDTO(settings))
 }
 
 // UpdateRectifierSettingsRequest 更新整流器配置请求
@@ -310,6 +301,25 @@ type UpdateRectifierSettingsRequest struct {
 	ThinkingBudgetEnabled    bool     `json:"thinking_budget_enabled"`
 	APIKeySignatureEnabled   bool     `json:"apikey_signature_enabled"`
 	APIKeySignaturePatterns  []string `json:"apikey_signature_patterns"`
+	// 以下两项可省略：省略时保留当前值（旧版前端不认识这些字段，保存时不应把它们重置）。
+	SignatureRegistryRecordEnabled *bool `json:"signature_registry_record_enabled"`
+	SignatureRegistryTTLDays       *int  `json:"signature_registry_ttl_days"`
+}
+
+func rectifierSettingsDTO(settings *service.RectifierSettings) dto.RectifierSettings {
+	patterns := settings.APIKeySignaturePatterns
+	if patterns == nil {
+		patterns = []string{}
+	}
+	return dto.RectifierSettings{
+		Enabled:                        settings.Enabled,
+		ThinkingSignatureEnabled:       settings.ThinkingSignatureEnabled,
+		ThinkingBudgetEnabled:          settings.ThinkingBudgetEnabled,
+		APIKeySignatureEnabled:         settings.APIKeySignatureEnabled,
+		APIKeySignaturePatterns:        patterns,
+		SignatureRegistryRecordEnabled: settings.IsSignatureRegistryRecordEnabled(),
+		SignatureRegistryTTLDays:       settings.EffectiveSignatureRegistryTTLDays(),
+	}
 }
 
 // UpdateRectifierSettings 更新请求整流器配置
@@ -341,12 +351,33 @@ func (h *SettingHandler) UpdateRectifierSettings(c *gin.Context) {
 		cleanedPatterns = append(cleanedPatterns, p)
 	}
 
+	if req.SignatureRegistryTTLDays != nil &&
+		(*req.SignatureRegistryTTLDays < 1 || *req.SignatureRegistryTTLDays > service.MaxSignatureRegistryTTLDays) {
+		response.BadRequest(c, fmt.Sprintf("signature_registry_ttl_days must be between 1 and %d", service.MaxSignatureRegistryTTLDays))
+		return
+	}
+
+	current, err := h.settingService.GetRectifierSettings(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+
 	settings := &service.RectifierSettings{
-		Enabled:                  req.Enabled,
-		ThinkingSignatureEnabled: req.ThinkingSignatureEnabled,
-		ThinkingBudgetEnabled:    req.ThinkingBudgetEnabled,
-		APIKeySignatureEnabled:   req.APIKeySignatureEnabled,
-		APIKeySignaturePatterns:  cleanedPatterns,
+		Enabled:                        req.Enabled,
+		ThinkingSignatureEnabled:       req.ThinkingSignatureEnabled,
+		ThinkingBudgetEnabled:          req.ThinkingBudgetEnabled,
+		APIKeySignatureEnabled:         req.APIKeySignatureEnabled,
+		APIKeySignaturePatterns:        cleanedPatterns,
+		SignatureRegistryRecordEnabled: current.SignatureRegistryRecordEnabled,
+		SignatureRegistryTTLDays:       current.SignatureRegistryTTLDays,
+	}
+	if req.SignatureRegistryRecordEnabled != nil {
+		enabled := *req.SignatureRegistryRecordEnabled
+		settings.SignatureRegistryRecordEnabled = &enabled
+	}
+	if req.SignatureRegistryTTLDays != nil {
+		settings.SignatureRegistryTTLDays = *req.SignatureRegistryTTLDays
 	}
 
 	if err := h.settingService.SetRectifierSettings(c.Request.Context(), settings); err != nil {
@@ -361,17 +392,7 @@ func (h *SettingHandler) UpdateRectifierSettings(c *gin.Context) {
 		return
 	}
 
-	updatedPatterns := updatedSettings.APIKeySignaturePatterns
-	if updatedPatterns == nil {
-		updatedPatterns = []string{}
-	}
-	response.Success(c, dto.RectifierSettings{
-		Enabled:                  updatedSettings.Enabled,
-		ThinkingSignatureEnabled: updatedSettings.ThinkingSignatureEnabled,
-		ThinkingBudgetEnabled:    updatedSettings.ThinkingBudgetEnabled,
-		APIKeySignatureEnabled:   updatedSettings.APIKeySignatureEnabled,
-		APIKeySignaturePatterns:  updatedPatterns,
-	})
+	response.Success(c, rectifierSettingsDTO(updatedSettings))
 }
 
 // GetBetaPolicySettings 获取 Beta 策略配置

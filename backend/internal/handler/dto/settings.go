@@ -510,6 +510,10 @@ type RectifierSettings struct {
 	ThinkingBudgetEnabled    bool     `json:"thinking_budget_enabled"`
 	APIKeySignatureEnabled   bool     `json:"apikey_signature_enabled"`
 	APIKeySignaturePatterns  []string `json:"apikey_signature_patterns"`
+	// SignatureRegistryRecordEnabled 是否记录本网关签发的 thinking signature 哈希。
+	SignatureRegistryRecordEnabled bool `json:"signature_registry_record_enabled"`
+	// SignatureRegistryTTLDays 签名哈希保留天数。
+	SignatureRegistryTTLDays int `json:"signature_registry_ttl_days"`
 }
 
 // BetaPolicyRule Beta 策略规则 DTO

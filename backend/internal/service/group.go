@@ -81,8 +81,11 @@ type Group struct {
 	ModelPricing              []ChannelModelPricing
 
 	// Claude Code 客户端限制
-	ClaudeCodeOnly  bool
-	FallbackGroupID *int64
+	ClaudeCodeOnly bool
+	// StrictThinkingSignatures 签名错误时仅对本网关签发过的 thinking signature 整流，
+	// 含未知签名则原样返回上游 400（仅 Anthropic 平台 + anthropic-strict 模型）。
+	StrictThinkingSignatures bool
+	FallbackGroupID          *int64
 	// 无效请求兜底分组（仅 anthropic 平台使用）
 	FallbackGroupIDOnInvalidRequest *int64
 	// OwnerUserID AI 账号所有者；nil 表示管理员所有。

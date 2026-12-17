@@ -530,6 +530,38 @@ type RectifierSettings struct {
 	ThinkingBudgetEnabled    bool     `json:"thinking_budget_enabled"`    // Thinking Budget 整流
 	APIKeySignatureEnabled   bool     `json:"apikey_signature_enabled"`   // API Key 签名整流开关
 	APIKeySignaturePatterns  []string `json:"apikey_signature_patterns"`  // API Key 自定义匹配关键词
+
+	// SignatureRegistryRecordEnabled 记录本网关返回给客户端的 thinking signature 短哈希
+	// （供分组 strict_thinking_signatures 判断签名是否由本网关签发）。nil 表示默认开启。
+	// 关闭后 strict 分组的判定一律回落为整流（fail open）。
+	SignatureRegistryRecordEnabled *bool `json:"signature_registry_record_enabled,omitempty"`
+	// SignatureRegistryTTLDays 签名哈希在 Redis 中的保留天数；<=0 表示默认 30 天。
+	SignatureRegistryTTLDays int `json:"signature_registry_ttl_days,omitempty"`
+}
+
+// DefaultSignatureRegistryTTLDays 是签名哈希默认保留天数。
+const DefaultSignatureRegistryTTLDays = 30
+
+// MaxSignatureRegistryTTLDays 是签名哈希保留天数上限。
+const MaxSignatureRegistryTTLDays = 365
+
+// IsSignatureRegistryRecordEnabled 返回是否记录已签发的 thinking signature（默认开启）。
+func (s *RectifierSettings) IsSignatureRegistryRecordEnabled() bool {
+	if s == nil || s.SignatureRegistryRecordEnabled == nil {
+		return true
+	}
+	return *s.SignatureRegistryRecordEnabled
+}
+
+// EffectiveSignatureRegistryTTLDays 返回生效的签名哈希保留天数。
+func (s *RectifierSettings) EffectiveSignatureRegistryTTLDays() int {
+	if s == nil || s.SignatureRegistryTTLDays <= 0 {
+		return DefaultSignatureRegistryTTLDays
+	}
+	if s.SignatureRegistryTTLDays > MaxSignatureRegistryTTLDays {
+		return MaxSignatureRegistryTTLDays
+	}
+	return s.SignatureRegistryTTLDays
 }
 
 // DefaultRectifierSettings 返回默认的整流器配置（全部启用）

@@ -889,6 +889,54 @@ func ProvideAPIKeyService(
 }
 
 // ProviderSet is the Wire provider set for all services
+// ProvideThinkingSignatureRegistry 构造已签发 thinking signature 登记表并启动后台写入。
+func ProvideThinkingSignatureRegistry(store ThinkingSignatureStore, settingService *SettingService) *ThinkingSignatureRegistry {
+	return NewThinkingSignatureRegistry(store, settingService)
+}
+
+// ProvideGatewayService 构造 GatewayService，并注入可选依赖（签名登记表）。
+func ProvideGatewayService(
+	accountRepo AccountRepository,
+	groupRepo GroupRepository,
+	usageLogRepo UsageLogRepository,
+	usageBillingRepo UsageBillingRepository,
+	userRepo UserRepository,
+	userSubRepo UserSubscriptionRepository,
+	userGroupRateRepo UserGroupRateRepository,
+	cache GatewayCache,
+	cfg *config.Config,
+	schedulerSnapshot *SchedulerSnapshotService,
+	concurrencyService *ConcurrencyService,
+	billingService *BillingService,
+	rateLimitService *RateLimitService,
+	billingCacheService *BillingCacheService,
+	identityService *IdentityService,
+	httpUpstream HTTPUpstream,
+	deferredService *DeferredService,
+	claudeTokenProvider *ClaudeTokenProvider,
+	sessionLimitCache SessionLimitCache,
+	rpmCache RPMCache,
+	digestStore *DigestSessionStore,
+	settingService *SettingService,
+	tlsFPProfileService *TLSFingerprintProfileService,
+	channelService *ChannelService,
+	resolver *ModelPricingResolver,
+	compositeResolver *CompositeRouteResolver,
+	balanceNotifyService *BalanceNotifyService,
+	userPlatformQuotaRepo UserPlatformQuotaRepository,
+	thinkingSignatureRegistry *ThinkingSignatureRegistry,
+) *GatewayService {
+	svc := NewGatewayService(
+		accountRepo, groupRepo, usageLogRepo, usageBillingRepo, userRepo, userSubRepo, userGroupRateRepo,
+		cache, cfg, schedulerSnapshot, concurrencyService, billingService, rateLimitService, billingCacheService,
+		identityService, httpUpstream, deferredService, claudeTokenProvider, sessionLimitCache, rpmCache,
+		digestStore, settingService, tlsFPProfileService, channelService, resolver, compositeResolver,
+		balanceNotifyService, userPlatformQuotaRepo,
+	)
+	svc.SetThinkingSignatureRegistry(thinkingSignatureRegistry)
+	return svc
+}
+
 var ProviderSet = wire.NewSet(
 	// Core services
 	ProvideAuthService,
@@ -911,7 +959,8 @@ var ProviderSet = wire.NewSet(
 	ProvideBillingCacheService,
 	NewAnnouncementService,
 	NewAdminService,
-	NewGatewayService,
+	ProvideGatewayService,
+	ProvideThinkingSignatureRegistry,
 	NewOpenAIGatewayService,
 	ProvideImageStorageSettingService,
 	ProvideImageTaskService,
