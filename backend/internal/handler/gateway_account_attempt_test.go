@@ -4,6 +4,7 @@ package handler
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -160,4 +161,63 @@ func (r *countingRPMCache) IncrementRPM(_ context.Context, accountID int64) (int
 func (r *countingRPMCache) GetRPM(context.Context, int64) (int, error) { return 0, nil }
 func (r *countingRPMCache) GetRPMBatch(context.Context, []int64) (map[int64]int, error) {
 	return map[int64]int{}, nil
+}
+
+// recordingSessionLimitCache records UnregisterSession calls.
+type recordingSessionLimitCache struct {
+	service.SessionLimitCache
+	unregistered []string
+}
+
+func (r *recordingSessionLimitCache) UnregisterSession(_ context.Context, accountID int64, sessionUUID string) error {
+	r.unregistered = append(r.unregistered, fmt.Sprintf("%d:%s", accountID, sessionUUID))
+	return nil
+}
+
+// A wait plan registers the session on the account during selection. When the
+// wait fails the handler re-selects or answers 429 before the account is
+// tracked for release, so the slot must be released right here.
+func TestAcquireSelectedAccountSlotOrReleaseSession_ReleasesSessionOnWaitFailure(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name      string
+		queueFull bool
+	}{{name: "wait timeout"}, {name: "wait queue full", queueFull: true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			sessions := &recordingSessionLimitCache{}
+			h := &GatewayHandler{gatewayService: service.NewGatewayService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, sessions, nil, nil, nil, nil, nil, nil, nil, nil, nil)}
+			cache := &waitCountingConcurrencyCache{queueFull: tc.queueFull}
+			helper := NewConcurrencyHelper(service.NewConcurrencyService(cache), SSEPingFormatComment, time.Hour)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+			selection := newWaitSelection()
+			selection.Account = &service.Account{ID: 11, Platform: service.PlatformAnthropic, Type: service.AccountTypeOAuth, Extra: map[string]any{"max_sessions": 2}}
+			streamStarted := false
+
+			release, err := h.acquireSelectedAccountSlotOrReleaseSession(c, helper, selection, "session-a", false, &streamStarted, zap.NewNop())
+
+			require.Error(t, err)
+			require.Nil(t, release)
+			require.Equal(t, []string{"11:session-a"}, sessions.unregistered)
+		})
+	}
+}
+
+func TestAcquireSelectedAccountSlotOrReleaseSession_KeepsSessionOnSuccess(t *testing.T) {
+	sessions := &recordingSessionLimitCache{}
+	h := &GatewayHandler{gatewayService: service.NewGatewayService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, sessions, nil, nil, nil, nil, nil, nil, nil, nil, nil)}
+	selection := &service.AccountSelectionResult{
+		Account:     &service.Account{ID: 11, Platform: service.PlatformAnthropic, Type: service.AccountTypeOAuth, Extra: map[string]any{"max_sessions": 2}},
+		Acquired:    true,
+		ReleaseFunc: func() {},
+	}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+	streamStarted := false
+
+	release, err := h.acquireSelectedAccountSlotOrReleaseSession(c, nil, selection, "session-a", false, &streamStarted, zap.NewNop())
+
+	require.NoError(t, err)
+	require.NotNil(t, release)
+	require.Empty(t, sessions.unregistered)
 }

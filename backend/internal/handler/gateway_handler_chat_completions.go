@@ -366,7 +366,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			h.chatCompletionsErrorResponse(c, http.StatusServiceUnavailable, "api_error", "No available accounts")
 			return
 		}
-		accountReleaseFunc, err := acquireSelectedAccountSlot(c, slotHelper, selection, reqStream, &streamStarted, reqLog)
+		accountReleaseFunc, err := h.acquireSelectedAccountSlotOrReleaseSession(c, slotHelper, selection, selectionSessionHash, reqStream, &streamStarted, reqLog)
 		if err != nil {
 			reqLog.Warn("gateway.cc.account_slot_acquire_failed", zap.Int64("account_id", account.ID), zap.Error(err))
 			// 等待超时/队列满：排除该账号重新选号，其他账号也无法承接时才返回 429

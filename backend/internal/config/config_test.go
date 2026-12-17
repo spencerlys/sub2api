@@ -576,6 +576,53 @@ func TestLoadDefaultSchedulingConfig(t *testing.T) {
 	}
 }
 
+func TestLoadNoAccountWaitTimeout(t *testing.T) {
+	resetViperWithJWTSecret(t)
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Zero(t, cfg.Gateway.Scheduling.NoAccountWaitTimeout, "default keeps today's immediate error")
+
+	resetViperWithJWTSecret(t)
+	t.Setenv("GATEWAY_SCHEDULING_NO_ACCOUNT_WAIT_TIMEOUT", "8s")
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Equal(t, 8*time.Second, cfg.Gateway.Scheduling.NoAccountWaitTimeout)
+
+	resetViperWithJWTSecret(t)
+	t.Setenv("GATEWAY_SCHEDULING_NO_ACCOUNT_WAIT_TIMEOUT", "-1s")
+	_, err = Load()
+	require.ErrorContains(t, err, "no_account_wait_timeout")
+}
+
+func TestLoadAnthropicModelNotFoundTTL(t *testing.T) {
+	resetViperWithJWTSecret(t)
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, 7*24*time.Hour, cfg.Gateway.AnthropicModelNotFoundTTL)
+	require.Equal(t, 3, cfg.Gateway.AnthropicModelNotFoundMinAccounts)
+	require.Equal(t, 720*time.Hour, cfg.Gateway.AnthropicModelNotFoundSuccessLookback)
+
+	resetViperWithJWTSecret(t)
+	t.Setenv("GATEWAY_ANTHROPIC_MODEL_NOT_FOUND_MIN_ACCOUNTS", "5")
+	t.Setenv("GATEWAY_ANTHROPIC_MODEL_NOT_FOUND_SUCCESS_LOOKBACK", "48h")
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Equal(t, 5, cfg.Gateway.AnthropicModelNotFoundMinAccounts)
+	require.Equal(t, 48*time.Hour, cfg.Gateway.AnthropicModelNotFoundSuccessLookback)
+
+	resetViperWithJWTSecret(t)
+	t.Setenv("GATEWAY_ANTHROPIC_MODEL_NOT_FOUND_TTL", "0")
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Zero(t, cfg.Gateway.AnthropicModelNotFoundTTL, "0 turns the feature off")
+
+	resetViperWithJWTSecret(t)
+	t.Setenv("GATEWAY_ANTHROPIC_MODEL_NOT_FOUND_TTL", "72h")
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Equal(t, 72*time.Hour, cfg.Gateway.AnthropicModelNotFoundTTL)
+}
+
 func TestLoadDefaultOpenAIFirstOutputTimeoutsDisabled(t *testing.T) {
 	resetViperWithJWTSecret(t)
 

@@ -799,6 +799,12 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 	if !ok {
 		return nil, errors.New("streaming not supported")
 	}
+	// 本次尝试开始前客户端已收到的字节数（排队等待槽位时的 SSE ping 等）。
+	// 判断「本次尝试是否已向客户端输出」只看本次尝试，不看之前的等待 ping。
+	writerSizeAtStart := c.Writer.Size()
+	// upstreamOutputWritten 记录本次尝试是否已向客户端写过任何上游事件。
+	// 本次尝试自己的下游 keepalive ping 不算：ping 不携带模型输出，换号后的流仍完整。
+	upstreamOutputWritten := false
 
 	// 记录返回给客户端的 thinking signature（仅 Anthropic 平台 + claude 模型；异步、不阻塞流）。
 	sigRecorder := s.newThinkingSignatureRecorder(account, mappedModel)
@@ -920,8 +926,12 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			// json.Marshal 不可能在已知 string-only 输入上失败，保守 fallback
 			body = []byte(fmt.Sprintf(`{"type":"error","error":{"type":%q,"message":%q}}`, reason, message))
 		}
+		// 先记录流内错误（运维按 200 流上的失败补记），再写帧；写完标记响应已提交，
+		// handler 据此不再补写第二个通用错误帧、也不再重复记一次 502。
+		MarkOpsStreamError(c, reason, message, http.StatusBadGateway)
 		_, _ = fmt.Fprintf(w, "event: error\ndata: %s\n\n", body)
 		flusher.Flush()
+		MarkResponseCommitted(c)
 	}
 
 	needModelReplace := originalModel != mappedModel
@@ -1143,6 +1153,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		}
 		for _, rest := range toolNameRestorer.flush() {
 			block := "event: content_block_delta\ndata: " + string(rest) + "\n\n"
+			upstreamOutputWritten = true
 			_, _ = io.WriteString(w, reverseToolNamesIfPresentString(c, block))
 		}
 		flusher.Flush()
@@ -1160,6 +1171,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		if clientDisconnected {
 			return
 		}
+		upstreamOutputWritten = true
 		if _, werr := io.WriteString(w, reverseToolNamesIfPresentString(c, block)); werr != nil {
 			markDisconnected()
 			return
@@ -1174,6 +1186,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		if clientDisconnected {
 			return
 		}
+		upstreamOutputWritten = true
 		if _, werr := io.WriteString(w, prefix); werr != nil {
 			markDisconnected()
 			return
@@ -1189,6 +1202,29 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		flusher.Flush()
 		lastDataAt = time.Now()
 		resetKeepaliveTimer()
+	}
+
+	// noOutputThisAttempt：本次尝试尚未观测到、也未向客户端转发任何上游事件，客户端也未断开。
+	// 此时上游失败可以换号，客户端最终看到的仍是一条完整的流。
+	noOutputThisAttempt := func() bool {
+		return !clientDisconnected && !upstreamOutputWritten && firstTokenMs == nil && len(pendingEventLines) == 0
+	}
+	// failoverBeforeOutput 构造本次尝试零输出时的换号错误。本次尝试只写过 keepalive
+	// ping 时标记 SafeToFailoverAfterWrite，告知 handler 已写字节不含任何模型输出。
+	failoverBeforeOutput := func(errType, message string, retryableOnSameAccount bool) *UpstreamFailoverError {
+		body, _ := json.Marshal(map[string]any{
+			"type": "error",
+			"error": map[string]string{
+				"type":    errType,
+				"message": message,
+			},
+		})
+		return &UpstreamFailoverError{
+			StatusCode:               http.StatusBadGateway,
+			ResponseBody:             body,
+			RetryableOnSameAccount:   retryableOnSameAccount,
+			SafeToFailoverAfterWrite: c.Writer.Size() != writerSizeAtStart,
+		}
 	}
 
 	for {
@@ -1208,6 +1244,11 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				// 上游完成，返回结果
 				flushCarry()
 				if !sawTerminalEvent {
+					// 上游 200 后一个事件都没发就结束：本次尝试零输出时换号，而不是让客户端收到空流。
+					if noOutputThisAttempt() {
+						logger.LegacyPrintf("service.gateway", "Upstream stream ended without any event (account=%d), failing over", account.ID)
+						return nil, failoverBeforeOutput("upstream_empty_stream", "upstream stream ended before any event", false)
+					}
 					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}, fmt.Errorf("stream usage incomplete: missing terminal event")
 				}
 				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}, nil
@@ -1233,26 +1274,16 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, ev.err
 				}
 				// 上游中途读错误（unexpected EOF / connection reset 等，常见于 HTTP/2 GOAWAY）：
-				// 若尚未向客户端写过任何字节，包成 UpstreamFailoverError 让 handler 层走 failover/重试。
+				// 若本次尝试尚未向客户端转发任何上游内容，包成 UpstreamFailoverError 让 handler 层走 failover/重试。
+				// 排队等待时更早写出的 SSE ping 不算输出（不能用 c.Writer.Written() 判断）。
 				// 已经开始写流时 SSE 协议无 resume，只能透传错误事件给客户端。
 				// 注意:面向客户端的 disconnectMsg 必须用 sanitizeStreamError 剥离地址,
 				// 默认 *net.OpError 的 Error() 会泄露内部 IP/端口和上游地址。完整 ev.err
 				// 仅在下方 LegacyPrintf 内部日志中保留供运维诊断。
 				disconnectMsg := "upstream stream disconnected: " + sanitizeStreamError(ev.err)
-				if !c.Writer.Written() {
+				if noOutputThisAttempt() {
 					logger.LegacyPrintf("service.gateway", "Upstream stream read error before any client output (account=%d), failing over: %v", account.ID, ev.err)
-					body, _ := json.Marshal(map[string]any{
-						"type": "error",
-						"error": map[string]string{
-							"type":    "upstream_disconnected",
-							"message": disconnectMsg,
-						},
-					})
-					return nil, &UpstreamFailoverError{
-						StatusCode:             http.StatusBadGateway,
-						ResponseBody:           body,
-						RetryableOnSameAccount: true,
-					}
+					return nil, failoverBeforeOutput("upstream_disconnected", disconnectMsg, true)
 				}
 				flushCarry()
 				sendErrorEvent("stream_read_error", disconnectMsg)
@@ -1346,6 +1377,10 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			// 处理流超时，可能标记账户为临时不可调度或错误状态
 			if s.rateLimitService != nil {
 				s.rateLimitService.HandleStreamTimeout(ctx, account, originalModel)
+			}
+			// 首个事件之前就空闲超时：本次尝试零输出，换号而不是给客户端一条空的错误流。
+			if noOutputThisAttempt() {
+				return nil, failoverBeforeOutput("stream_timeout", fmt.Sprintf("upstream stream idle for %s before any event", streamInterval), false)
 			}
 			flushCarry()
 			sendErrorEvent("stream_timeout", fmt.Sprintf("upstream stream idle for %s", streamInterval))

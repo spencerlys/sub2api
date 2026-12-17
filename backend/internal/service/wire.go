@@ -547,6 +547,9 @@ func ProvideRateLimitService(
 	if healthCache, ok := tempUnschedCache.(OpenAIAPIKeyHealthCache); ok {
 		svc.SetOpenAIAPIKeyHealthCache(healthCache)
 	}
+	if modelStore, ok := tempUnschedCache.(PlatformModelUnavailableStore); ok {
+		svc.SetPlatformModelUnavailableStore(modelStore)
+	}
 	svc.SetTimeoutCounterCache(timeoutCounterCache)
 	svc.SetOpenAI403CounterCache(openAI403CounterCache)
 	svc.SetSettingService(settingService)

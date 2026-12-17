@@ -208,6 +208,33 @@ func TestGatewayForwardErrorAlreadyCommunicated(t *testing.T) {
 		require.False(t, reported)
 	})
 
+	// The stream code already wrote its own terminal `event: error` frame and
+	// marked the response committed: the handler must not append a second
+	// generic "Upstream request failed" frame nor record a second ops error.
+	t.Run("stream wrote its own error frame", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodPost, EndpointMessages, nil)
+		c.Header("Content-Type", "text/event-stream")
+		before := c.Writer.Size()
+		_, _ = c.Writer.WriteString("event: message_start\ndata: {\"type\":\"message_start\"}\n\n")
+		service.MarkOpsStreamError(c, "stream_read_error", "upstream stream disconnected: unexpected EOF", http.StatusBadGateway)
+		_, _ = c.Writer.WriteString("event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"stream_read_error\",\"message\":\"upstream stream disconnected: unexpected EOF\"}}\n\n")
+		service.MarkResponseCommitted(c)
+
+		reported := gatewayForwardErrorAlreadyCommunicated(c, before, errors.New("stream read error: unexpected EOF"))
+		require.True(t, reported)
+
+		h := &GatewayHandler{}
+		require.False(t, h.ensureForwardErrorResponse(c, true))
+		body := w.Body.String()
+		assert.Equal(t, 1, strings.Count(body, `"type":"error"`), "exactly one error frame")
+		assert.NotContains(t, body, "Upstream request failed")
+		streamErr, ok := service.GetOpsStreamError(c)
+		require.True(t, ok)
+		assert.Equal(t, "stream_read_error", streamErr.ErrType)
+	})
+
 	// 防御边界：err 为 nil 时永远不算「已告知」，避免在成功路径误吞兜底逻辑。
 	t.Run("nil error never reports communicated", func(t *testing.T) {
 		w := httptest.NewRecorder()

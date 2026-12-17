@@ -35,9 +35,11 @@ const (
 )
 
 func (s *GatewayService) shouldRetryUpstreamError(account *Account, statusCode int) bool {
-	// OAuth/Setup Token 账号：仅 403 重试
+	// OAuth/Setup Token 账号：不在同一账号上重试。上游刚拒绝过该账号（403），
+	// 立刻对它重复发送同一请求是封号风险模式，且只会拖慢换号；403 由
+	// 可切换账号的错误分支处理（同样的账号副作用），立即换号。
 	if account.IsOAuth() {
-		return statusCode == 403
+		return false
 	}
 
 	// API Key 账号：未配置的错误码重试
@@ -174,6 +176,18 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	if account != nil && s.shouldEmulateWebSearch(ctx, account, parsed.GroupID, parsed.Body.Bytes()) {
 		return s.handleWebSearchEmulation(ctx, c, account, parsed)
 	}
+	// A successful Anthropic answer with usage proves the model exists: feed the
+	// platform-wide "model does not exist" bookkeeping (throttled, async).
+	defer func() {
+		if err == nil && result != nil && s.rateLimitService != nil && account != nil && account.Platform == PlatformAnthropic &&
+			(result.Usage.InputTokens > 0 || result.Usage.OutputTokens > 0) {
+			upstreamModel := result.UpstreamModel
+			if strings.TrimSpace(upstreamModel) == "" {
+				upstreamModel = result.Model
+			}
+			s.rateLimitService.NoteAnthropicModelServed(account, upstreamModel, result.UpstreamResponseModel)
+		}
+	}()
 
 	if account != nil && account.IsAnthropicAPIKeyPassthroughEnabled() {
 		passthroughBody := parsed.Body.Bytes()

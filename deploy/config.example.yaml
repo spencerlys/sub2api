@@ -244,6 +244,21 @@ gateway:
   # 需要 gzip 压缩上游 JSON 请求体的主机白名单（空=关闭）。
   # 支持精确主机名和 "*.example.com" 通配。
   upstream_gzip_request_hosts: []
+  # Anthropic's own 404 not_found_error "model: <name>" on an OAuth/setup-token
+  # account is recorded per (model, account) for anthropic_model_not_found_ttl.
+  # Once at least anthropic_model_not_found_min_accounts distinct accounts got it
+  # and no Anthropic account served the model within
+  # anthropic_model_not_found_success_lookback, the model is marked platform-wide
+  # for anthropic_model_not_found_ttl: requests for it are answered locally with
+  # the same 404 and /v1/models hides it. Any later success clears the mark.
+  # Clear early with: HDEL "platform_model:{anthropic}:unavailable" <model>.
+  # TTL 0 = off.
+  # Anthropic 明确回复模型不存在（404 not_found_error "model: <name>"）时按（模型, 账号）记录；
+  # 至少 N 个不同账号收到、且回溯期内没有任何 Anthropic 账号成功返回该模型，才平台级标记，
+  # 之后本地返回同样的 404；任何一次成功都会立即清除标记。TTL 0 = 关闭。
+  anthropic_model_not_found_ttl: 168h
+  anthropic_model_not_found_min_accounts: 3
+  anthropic_model_not_found_success_lookback: 720h
   # OpenAI/Codex upstream response header timeout (seconds, 0=disabled)
   # OpenAI/Codex 等待上游响应头超时时间（秒，0=禁用本地响应头超时）
   openai_response_header_timeout: 0
@@ -615,6 +630,13 @@ gateway:
     # Fallback max waiting queue size
     # 兜底最大排队长度
     fallback_max_waiting: 100
+    # When the FIRST account selection finds no available account, re-run
+    # selection every 500ms for up to this long (local scheduling only, nothing
+    # is sent upstream; streams keep receiving wait pings). Permanent reasons
+    # (model not supported, no accounts in group) never wait. 0 = off (default).
+    # 首次选号即「无可用账号」时，在该时长内每 500ms 重新选号（仅本地调度，不发上游请求，
+    # 流式请求照常收到等待 ping）；模型不支持、分组无账号等永久原因不等待。0 = 关闭（默认）。
+    no_account_wait_timeout: 0s
     # Prefer the account whose session window resets soonest (use-it-or-lose-it).
     # 负载感知选择时优先用尽「会话窗口最早重置」的账号；false 保持
     # 原有「优先级 → 负载率 → LRU」行为（默认）。

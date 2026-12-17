@@ -42,6 +42,9 @@ type RateLimitService struct {
 	// OpenAI Team 联动熔断的进程内去重：teamID → 去重窗口截止时间
 	openaiTeamLinkedMu     sync.Mutex
 	openaiTeamLinkedRecent map[string]time.Time
+
+	// anthropicModelNotFound 记录 Anthropic 平台级「模型不存在」（可选依赖，见 anthropic_model_not_found.go）
+	anthropicModelNotFound *anthropicModelNotFoundRegistry
 }
 
 type AccountRuntimeBlocker interface {
@@ -2671,6 +2674,7 @@ func (s *RateLimitService) HandleUpstreamModelNotFound(ctx context.Context, acco
 	// 不落到下面 403 → 账号 error 的处理；返回 true 让网关换号重试。
 	if modelAvailabilityEligible(account) && isAnthropicModelEntitlementRejection(statusCode, responseBody, requestedModel, account.GetMappedModel(requestedModel)) {
 		s.markAnthropicModelUnavailable(ctx, account, requestedModel, statusCode)
+		s.markAnthropicPlatformModelNotFound(ctx, account, requestedModel, statusCode, responseBody)
 		return true
 	}
 	var cooldown time.Duration
