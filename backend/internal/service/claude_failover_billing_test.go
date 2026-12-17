@@ -54,7 +54,7 @@ func TestClaudeFailover_PassthroughClientUsageEqualsRecordedUsage(t *testing.T) 
 	account := anthropicAccountForTest()
 	svc := &GatewayService{cfg: &config.Config{}}
 	// The handler marks a sticky request that failed over to this account.
-	usage, err := svc.handleNonStreamingResponseAnthropicAPIKeyPassthrough(WithForceCacheBilling(context.Background()), resp, c, account)
+	usage, err := svc.handleNonStreamingResponseAnthropicAPIKeyPassthrough(WithForceCacheBilling(context.Background()), resp, c, account, "")
 	require.NoError(t, err)
 
 	log := recordClaudeUsageForTest(t, 1.0, false, &ForwardResult{
