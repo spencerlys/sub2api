@@ -599,6 +599,16 @@ func TestLoadAnthropicModelNotFoundTTL(t *testing.T) {
 	cfg, err := Load()
 	require.NoError(t, err)
 	require.Equal(t, 7*24*time.Hour, cfg.Gateway.AnthropicModelNotFoundTTL)
+	require.Equal(t, 3, cfg.Gateway.AnthropicModelNotFoundMinAccounts)
+	require.Equal(t, 720*time.Hour, cfg.Gateway.AnthropicModelNotFoundSuccessLookback)
+
+	resetViperWithJWTSecret(t)
+	t.Setenv("GATEWAY_ANTHROPIC_MODEL_NOT_FOUND_MIN_ACCOUNTS", "5")
+	t.Setenv("GATEWAY_ANTHROPIC_MODEL_NOT_FOUND_SUCCESS_LOOKBACK", "48h")
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Equal(t, 5, cfg.Gateway.AnthropicModelNotFoundMinAccounts)
+	require.Equal(t, 48*time.Hour, cfg.Gateway.AnthropicModelNotFoundSuccessLookback)
 
 	resetViperWithJWTSecret(t)
 	t.Setenv("GATEWAY_ANTHROPIC_MODEL_NOT_FOUND_TTL", "0")

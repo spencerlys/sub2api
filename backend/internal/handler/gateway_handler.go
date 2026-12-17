@@ -731,7 +731,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				}
 			}
 			// Anthropic 已确认不存在的模型（平台级记录）：本地按 Anthropic 原样返回 404，不再拿任何账号去上游试。
-			// 每次选号前都检查：首个账号刚收到 404 并写入记录后，failover 不再换号重试。
+			// 每次选号前都检查：某次 404 凑满账号数阈值完成标记后，failover 不再换号重试。
 			if platform == service.PlatformAnthropic && !isPoolRequest && plainAnthropicGroupRequest(c, schedAPIKey) {
 				sendModel := schedReqModel
 				if schedChannelMapping.Mapped {

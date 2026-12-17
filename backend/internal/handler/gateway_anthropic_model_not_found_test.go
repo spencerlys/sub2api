@@ -24,22 +24,57 @@ const retiredAnthropicModel = "claude-sonnet-4-5-20250929"
 
 const retiredAnthropicModel404 = `{"type":"error","error":{"type":"not_found_error","message":"model: claude-sonnet-4-5-20250929"}}`
 
+// fakePlatformModelStore mirrors the Redis store's rules in memory: one 404
+// record per (model, account), a mark once minAccounts distinct accounts agree
+// and the model was not served, and a success clearing everything.
 type fakePlatformModelStore struct {
-	mu      sync.Mutex
-	models  map[string]time.Time
-	listErr error
-	marks   []string
+	mu       sync.Mutex
+	models   map[string]time.Time
+	notFound map[string]map[int64]bool
+	served   map[string]bool
+	listErr  error
+	marks    []string
 }
 
-func (f *fakePlatformModelStore) MarkPlatformModelUnavailable(_ context.Context, platform, model string, until time.Time) error {
+func (f *fakePlatformModelStore) RecordPlatformModelNotFound(_ context.Context, platform, model string, accountID int64, until time.Time, minAccounts int) (int, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.notFound == nil {
+		f.notFound = map[string]map[int64]bool{}
+	}
+	if f.notFound[model] == nil {
+		f.notFound[model] = map[int64]bool{}
+	}
+	f.notFound[model][accountID] = true
+	count := len(f.notFound[model])
+	if count < minAccounts || f.served[model] {
+		return count, false, nil
+	}
 	if f.models == nil {
 		f.models = map[string]time.Time{}
 	}
 	f.models[model] = until
 	f.marks = append(f.marks, platform+":"+model)
-	return nil
+	return count, true, nil
+}
+
+func (f *fakePlatformModelStore) RecordPlatformModelServed(_ context.Context, _ string, model string, _ time.Duration) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.served == nil {
+		f.served = map[string]bool{}
+	}
+	f.served[model] = true
+	_, cleared := f.models[model]
+	delete(f.models, model)
+	delete(f.notFound, model)
+	return cleared, nil
+}
+
+func (f *fakePlatformModelStore) isServed(model string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.served[model]
 }
 
 func (f *fakePlatformModelStore) ListPlatformModelsUnavailable(context.Context, string) (map[string]time.Time, error) {
@@ -103,6 +138,8 @@ func newModelNotFoundHarness(t *testing.T, store *fakePlatformModelStore, accoun
 	}
 	cfg := &config.Config{RunMode: config.RunModeSimple}
 	cfg.Gateway.AnthropicModelNotFoundTTL = 7 * 24 * time.Hour
+	cfg.Gateway.AnthropicModelNotFoundMinAccounts = 3
+	cfg.Gateway.AnthropicModelNotFoundSuccessLookback = 720 * time.Hour
 	rateLimit := service.NewRateLimitService(repo, nil, cfg, nil, nil)
 	if store != nil {
 		rateLimit.SetPlatformModelUnavailableStore(store)
@@ -179,32 +216,52 @@ func requireAnthropicModelNotFound(t *testing.T, rec *httptest.ResponseRecorder,
 
 const retiredModelMessagesBody = `{"model":"claude-sonnet-4-5-20250929","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`
 
-// The first definitive 404 records the model platform-wide; the failover loop
-// then answers locally instead of probing the retired model on another account.
-func TestGatewayMessagesAnthropicModelNotFound_FirstUpstream404StopsFailover(t *testing.T) {
+// Once the third distinct account gets the definitive 404 the model is marked
+// platform-wide; the failover loop then answers locally and later requests
+// never reach upstream.
+func TestGatewayMessagesAnthropicModelNotFound_MarkedAfterThreeAccounts(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store := &fakePlatformModelStore{}
-	a, b := setupTokenAccount(9711), setupTokenAccount(9712)
+	a, b, c3, d := setupTokenAccount(9711), setupTokenAccount(9712), setupTokenAccount(9713), setupTokenAccount(9714)
+	m := newModelNotFoundHarness(t, store, []*service.Account{a, b, c3, d}, map[int64]func() *http.Response{
+		a.ID:  jsonResponse(http.StatusNotFound, retiredAnthropicModel404),
+		b.ID:  jsonResponse(http.StatusNotFound, retiredAnthropicModel404),
+		c3.ID: jsonResponse(http.StatusNotFound, retiredAnthropicModel404),
+		d.ID:  jsonResponse(http.StatusNotFound, retiredAnthropicModel404),
+	})
+
+	rec, c := m.serve(t, "/v1/messages", retiredModelMessagesBody, m.h.Messages)
+
+	require.Len(t, m.upstream.seen, 3, "the fourth account is not probed once three agree")
+	require.Equal(t, []string{"anthropic:" + retiredAnthropicModel}, store.marks)
+	require.NotEmpty(t, m.repo.cooldowns, "the per-account cooldown is still written")
+	requireAnthropicModelNotFound(t, rec, c)
+
+	rec2, c2 := m.serve(t, "/v1/messages", retiredModelMessagesBody, m.h.Messages)
+	require.Len(t, m.upstream.seen, 3)
+	requireAnthropicModelNotFound(t, rec2, c2)
+
+	rec3, cc := m.serve(t, "/v1/messages/count_tokens", retiredModelMessagesBody, m.h.CountTokens)
+	require.Len(t, m.upstream.seen, 3)
+	requireAnthropicModelNotFound(t, rec3, cc)
+}
+
+// One or two accounts answering 404 may be an account-level (plan or
+// verification) limit: nothing is marked platform-wide.
+func TestGatewayMessagesAnthropicModelNotFound_TwoAccountsDoNotMark(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	store := &fakePlatformModelStore{}
+	a, b := setupTokenAccount(9715), setupTokenAccount(9716)
 	m := newModelNotFoundHarness(t, store, []*service.Account{a, b}, map[int64]func() *http.Response{
 		a.ID: jsonResponse(http.StatusNotFound, retiredAnthropicModel404),
 		b.ID: jsonResponse(http.StatusNotFound, retiredAnthropicModel404),
 	})
 
-	rec, c := m.serve(t, "/v1/messages", retiredModelMessagesBody, m.h.Messages)
+	m.serve(t, "/v1/messages", retiredModelMessagesBody, m.h.Messages)
 
-	require.Len(t, m.upstream.seen, 1, "only the first account may see the retired model")
-	require.Equal(t, []string{"anthropic:" + retiredAnthropicModel}, store.marks)
-	require.NotEmpty(t, m.repo.cooldowns, "the per-account cooldown is still written")
-	requireAnthropicModelNotFound(t, rec, c)
-
-	// Later requests never reach upstream.
-	rec2, c2 := m.serve(t, "/v1/messages", retiredModelMessagesBody, m.h.Messages)
-	require.Len(t, m.upstream.seen, 1)
-	requireAnthropicModelNotFound(t, rec2, c2)
-
-	rec3, c3 := m.serve(t, "/v1/messages/count_tokens", retiredModelMessagesBody, m.h.CountTokens)
-	require.Len(t, m.upstream.seen, 1)
-	requireAnthropicModelNotFound(t, rec3, c3)
+	require.Len(t, m.upstream.seen, 2)
+	require.Empty(t, store.marks)
+	require.Len(t, store.notFound[retiredAnthropicModel], 2, "each account's 404 is recorded")
 }
 
 func TestGatewayMessagesAnthropicModelNotFound_RecordedModelAnsweredLocally(t *testing.T) {
@@ -237,6 +294,11 @@ func TestGatewayMessagesAnthropicModelNotFound_MixedCandidatesFailOpen(t *testin
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Len(t, m.upstream.seen, 1)
+	// The success proves the model exists: the platform-wide mark is cleared.
+	require.Eventually(t, func() bool { return store.isServed(retiredAnthropicModel) }, 2*time.Second, 10*time.Millisecond)
+	got, err := store.ListPlatformModelsUnavailable(context.Background(), service.PlatformAnthropic)
+	require.NoError(t, err)
+	require.Empty(t, got)
 }
 
 func TestGatewayMessagesAnthropicModelNotFound_StoreErrorFailsOpen(t *testing.T) {

@@ -1200,10 +1200,17 @@ type GatewayConfig struct {
 	FailoverOn400 bool `mapstructure:"failover_on_400"`
 
 	// AnthropicModelNotFoundTTL：Anthropic OAuth 账号收到上游确定的 404
-	// not_found_error "model: <模型>" 后，把该模型在整个 Anthropic 平台标记为不存在的时长
-	// （默认 168h）。期间该模型的 /v1/messages、count_tokens 直接本地返回同样的 404，
-	// 不再拿另一个账号去上游重试；/v1/models 也不再列出它。0 表示关闭。
+	// not_found_error "model: <模型>" 时，按（模型, 账号）记录该 404 的时长，也是平台级标记的时长
+	// （默认 168h）。达到下面的账号数阈值且近期无成功时，该模型被标记为平台级不存在：
+	// /v1/messages、count_tokens 直接本地返回同样的 404，不再拿另一个账号去上游重试；
+	// /v1/models 也不再列出它。0 表示关闭。
 	AnthropicModelNotFoundTTL time.Duration `mapstructure:"anthropic_model_not_found_ttl"`
+	// AnthropicModelNotFoundMinAccounts：同一模型在上述时长内至少被这么多个不同的 OAuth 账号
+	// 回复确定的 404 才做平台级标记（默认 3；小于 1 按 1 处理）。单个账号的 404 可能只是该账号的套餐/验证问题。
+	AnthropicModelNotFoundMinAccounts int `mapstructure:"anthropic_model_not_found_min_accounts"`
+	// AnthropicModelNotFoundSuccessLookback：该时长内任一 Anthropic 账号成功返回过该模型，
+	// 就不做平台级标记；成功也会立即清除已有标记（默认 720h，0 = 不记录、不检查成功）。
+	AnthropicModelNotFoundSuccessLookback time.Duration `mapstructure:"anthropic_model_not_found_success_lookback"`
 
 	// 账户切换最大次数（遇到上游错误时切换到其他账户的次数上限）
 	MaxAccountSwitches int `mapstructure:"max_account_switches"`
@@ -2781,6 +2788,8 @@ func setDefaults() {
 	viper.SetDefault("gateway.sse_event_max_bytes", int64(0))
 	viper.SetDefault("gateway.sse_event_max_lines", 4096)
 	viper.SetDefault("gateway.anthropic_model_not_found_ttl", 7*24*time.Hour)
+	viper.SetDefault("gateway.anthropic_model_not_found_min_accounts", 3)
+	viper.SetDefault("gateway.anthropic_model_not_found_success_lookback", 720*time.Hour)
 	viper.SetDefault("gateway.scheduling.sticky_session_max_waiting", 3)
 	viper.SetDefault("gateway.scheduling.sticky_session_wait_timeout", 120*time.Second)
 	viper.SetDefault("gateway.scheduling.fallback_wait_timeout", 30*time.Second)
@@ -3961,6 +3970,12 @@ func (c *Config) Validate() error {
 	}
 	if c.Gateway.AnthropicModelNotFoundTTL < 0 {
 		return fmt.Errorf("gateway.anthropic_model_not_found_ttl must be non-negative")
+	}
+	if c.Gateway.AnthropicModelNotFoundMinAccounts < 0 {
+		return fmt.Errorf("gateway.anthropic_model_not_found_min_accounts must be non-negative")
+	}
+	if c.Gateway.AnthropicModelNotFoundSuccessLookback < 0 {
+		return fmt.Errorf("gateway.anthropic_model_not_found_success_lookback must be non-negative")
 	}
 	if c.Gateway.Scheduling.NoAccountWaitTimeout < 0 {
 		return fmt.Errorf("gateway.scheduling.no_account_wait_timeout must be non-negative")

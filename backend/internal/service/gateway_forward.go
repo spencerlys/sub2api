@@ -174,6 +174,18 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	if account != nil && s.shouldEmulateWebSearch(ctx, account, parsed.GroupID, parsed.Body.Bytes()) {
 		return s.handleWebSearchEmulation(ctx, c, account, parsed)
 	}
+	// A successful Anthropic answer with usage proves the model exists: feed the
+	// platform-wide "model does not exist" bookkeeping (throttled, async).
+	defer func() {
+		if err == nil && result != nil && s.rateLimitService != nil && account != nil && account.Platform == PlatformAnthropic &&
+			(result.Usage.InputTokens > 0 || result.Usage.OutputTokens > 0) {
+			upstreamModel := result.UpstreamModel
+			if strings.TrimSpace(upstreamModel) == "" {
+				upstreamModel = result.Model
+			}
+			s.rateLimitService.NoteAnthropicModelServed(account, upstreamModel, result.UpstreamResponseModel)
+		}
+	}()
 
 	if account != nil && account.IsAnthropicAPIKeyPassthroughEnabled() {
 		passthroughBody := parsed.Body.Bytes()
