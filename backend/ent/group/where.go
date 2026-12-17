@@ -365,6 +365,11 @@ func ProfitSafetyBuffer(v float64) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldProfitSafetyBuffer, v))
 }
 
+// ExcludeInjectedPromptUsage applies equality check predicate on the "exclude_injected_prompt_usage" field. It's identical to ExcludeInjectedPromptUsageEQ.
+func ExcludeInjectedPromptUsage(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldExcludeInjectedPromptUsage, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldCreatedAt, v))
@@ -2778,6 +2783,16 @@ func ProfitSafetyBufferLT(v float64) predicate.Group {
 // ProfitSafetyBufferLTE applies the LTE predicate on the "profit_safety_buffer" field.
 func ProfitSafetyBufferLTE(v float64) predicate.Group {
 	return predicate.Group(sql.FieldLTE(FieldProfitSafetyBuffer, v))
+}
+
+// ExcludeInjectedPromptUsageEQ applies the EQ predicate on the "exclude_injected_prompt_usage" field.
+func ExcludeInjectedPromptUsageEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldExcludeInjectedPromptUsage, v))
+}
+
+// ExcludeInjectedPromptUsageNEQ applies the NEQ predicate on the "exclude_injected_prompt_usage" field.
+func ExcludeInjectedPromptUsageNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldExcludeInjectedPromptUsage, v))
 }
 
 // HasAPIKeys applies the HasEdge predicate on the "api_keys" edge.

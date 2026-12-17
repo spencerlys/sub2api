@@ -213,6 +213,8 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 				group.FieldAllowLive,
 				group.FieldForceOpenaiFast,
 				group.FieldForceOpenaiUltrafast,
+				// Anthropic Forward reads it from the ctx group to decide the injected-prompt usage offset.
+				group.FieldExcludeInjectedPromptUsage,
 				group.FieldFreeOpenaiFast,
 				group.FieldDefaultMappedModel,
 				group.FieldMessagesDispatchModelConfig,
@@ -1031,6 +1033,7 @@ func groupEntityToService(g *dbent.Group) *service.Group {
 		AllowLive:                       g.AllowLive,
 		ForceOpenAIFast:                 g.ForceOpenaiFast,
 		ForceOpenAIUltrafast:            g.ForceOpenaiUltrafast,
+		ExcludeInjectedPromptUsage:      g.ExcludeInjectedPromptUsage,
 		FreeOpenAIFast:                  g.FreeOpenaiFast,
 		RequireOAuthOnly:                g.RequireOauthOnly,
 		RequirePrivacySet:               g.RequirePrivacySet,

@@ -158,6 +158,8 @@ const (
 	FieldProfitMinMargin = "profit_min_margin"
 	// FieldProfitSafetyBuffer holds the string denoting the profit_safety_buffer field in the database.
 	FieldProfitSafetyBuffer = "profit_safety_buffer"
+	// FieldExcludeInjectedPromptUsage holds the string denoting the exclude_injected_prompt_usage field in the database.
+	FieldExcludeInjectedPromptUsage = "exclude_injected_prompt_usage"
 	// EdgeAPIKeys holds the string denoting the api_keys edge name in mutations.
 	EdgeAPIKeys = "api_keys"
 	// EdgeRedeemCodes holds the string denoting the redeem_codes edge name in mutations.
@@ -304,6 +306,7 @@ var Columns = []string{
 	FieldProfitControlEnabled,
 	FieldProfitMinMargin,
 	FieldProfitSafetyBuffer,
+	FieldExcludeInjectedPromptUsage,
 }
 
 var (
@@ -457,6 +460,8 @@ var (
 	DefaultProfitMinMargin float64
 	// DefaultProfitSafetyBuffer holds the default value on creation for the "profit_safety_buffer" field.
 	DefaultProfitSafetyBuffer float64
+	// DefaultExcludeInjectedPromptUsage holds the default value on creation for the "exclude_injected_prompt_usage" field.
+	DefaultExcludeInjectedPromptUsage bool
 )
 
 // OrderOption defines the ordering options for the Group queries.
@@ -775,6 +780,11 @@ func ByProfitMinMargin(opts ...sql.OrderTermOption) OrderOption {
 // ByProfitSafetyBuffer orders the results by the profit_safety_buffer field.
 func ByProfitSafetyBuffer(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldProfitSafetyBuffer, opts...).ToFunc()
+}
+
+// ByExcludeInjectedPromptUsage orders the results by the exclude_injected_prompt_usage field.
+func ByExcludeInjectedPromptUsage(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldExcludeInjectedPromptUsage, opts...).ToFunc()
 }
 
 // ByAPIKeysCount orders the results by api_keys count.

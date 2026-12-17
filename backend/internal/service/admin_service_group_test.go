@@ -2497,3 +2497,55 @@ func TestAdminService_UpdateGroup_ForceOpenAIUltrafast(t *testing.T) {
 		require.True(t, repo.updated.ForceOpenAIUltrafast)
 	})
 }
+
+func TestAdminService_ExcludeInjectedPromptUsage(t *testing.T) {
+	truth, falsity := true, false
+
+	t.Run("create keeps the flag", func(t *testing.T) {
+		repo := &groupRepoStubForAdmin{}
+		svc := &adminServiceImpl{groupRepo: repo}
+
+		_, err := svc.CreateGroup(context.Background(), &CreateGroupInput{
+			Name: "b2b", Platform: PlatformAnthropic, RateMultiplier: 1, ExcludeInjectedPromptUsage: true,
+		})
+
+		require.NoError(t, err)
+		require.True(t, repo.created.ExcludeInjectedPromptUsage)
+	})
+
+	t.Run("create defaults to off", func(t *testing.T) {
+		repo := &groupRepoStubForAdmin{}
+		svc := &adminServiceImpl{groupRepo: repo}
+
+		_, err := svc.CreateGroup(context.Background(), &CreateGroupInput{Name: "plain", Platform: PlatformAnthropic, RateMultiplier: 1})
+
+		require.NoError(t, err)
+		require.False(t, repo.created.ExcludeInjectedPromptUsage)
+	})
+
+	t.Run("update enables and invalidates auth cache", func(t *testing.T) {
+		existing := &Group{ID: 1, Name: "g", Platform: PlatformAnthropic, Status: StatusActive}
+		repo := &groupRepoStubForAdmin{getByID: existing}
+		invalidator := &authCacheInvalidatorStub{}
+		svc := &adminServiceImpl{groupRepo: repo, authCacheInvalidator: invalidator}
+
+		_, err := svc.UpdateGroup(context.Background(), existing.ID, &UpdateGroupInput{ExcludeInjectedPromptUsage: &truth})
+
+		require.NoError(t, err)
+		require.True(t, repo.updated.ExcludeInjectedPromptUsage)
+		require.Equal(t, []int64{existing.ID}, invalidator.groupIDs)
+	})
+
+	t.Run("update disables; omitted leaves unchanged", func(t *testing.T) {
+		existing := &Group{ID: 1, Name: "g", Platform: PlatformAnthropic, Status: StatusActive, ExcludeInjectedPromptUsage: true}
+		repo := &groupRepoStubForAdmin{getByID: existing}
+		svc := &adminServiceImpl{groupRepo: repo}
+		_, err := svc.UpdateGroup(context.Background(), existing.ID, &UpdateGroupInput{})
+		require.NoError(t, err)
+		require.True(t, repo.updated.ExcludeInjectedPromptUsage)
+
+		_, err = svc.UpdateGroup(context.Background(), existing.ID, &UpdateGroupInput{ExcludeInjectedPromptUsage: &falsity})
+		require.NoError(t, err)
+		require.False(t, repo.updated.ExcludeInjectedPromptUsage)
+	})
+}

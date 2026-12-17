@@ -968,6 +968,20 @@ func (_c *GroupCreate) SetNillableProfitSafetyBuffer(v *float64) *GroupCreate {
 	return _c
 }
 
+// SetExcludeInjectedPromptUsage sets the "exclude_injected_prompt_usage" field.
+func (_c *GroupCreate) SetExcludeInjectedPromptUsage(v bool) *GroupCreate {
+	_c.mutation.SetExcludeInjectedPromptUsage(v)
+	return _c
+}
+
+// SetNillableExcludeInjectedPromptUsage sets the "exclude_injected_prompt_usage" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableExcludeInjectedPromptUsage(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetExcludeInjectedPromptUsage(*v)
+	}
+	return _c
+}
+
 // AddAPIKeyIDs adds the "api_keys" edge to the APIKey entity by IDs.
 func (_c *GroupCreate) AddAPIKeyIDs(ids ...int64) *GroupCreate {
 	_c.mutation.AddAPIKeyIDs(ids...)
@@ -1289,6 +1303,10 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultProfitSafetyBuffer
 		_c.mutation.SetProfitSafetyBuffer(v)
 	}
+	if _, ok := _c.mutation.ExcludeInjectedPromptUsage(); !ok {
+		v := group.DefaultExcludeInjectedPromptUsage
+		_c.mutation.SetExcludeInjectedPromptUsage(v)
+	}
 	return nil
 }
 
@@ -1507,6 +1525,9 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.ProfitSafetyBuffer(); !ok {
 		return &ValidationError{Name: "profit_safety_buffer", err: errors.New(`ent: missing required field "Group.profit_safety_buffer"`)}
+	}
+	if _, ok := _c.mutation.ExcludeInjectedPromptUsage(); !ok {
+		return &ValidationError{Name: "exclude_injected_prompt_usage", err: errors.New(`ent: missing required field "Group.exclude_injected_prompt_usage"`)}
 	}
 	return nil
 }
@@ -1818,6 +1839,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ProfitSafetyBuffer(); ok {
 		_spec.SetField(group.FieldProfitSafetyBuffer, field.TypeFloat64, value)
 		_node.ProfitSafetyBuffer = value
+	}
+	if value, ok := _c.mutation.ExcludeInjectedPromptUsage(); ok {
+		_spec.SetField(group.FieldExcludeInjectedPromptUsage, field.TypeBool, value)
+		_node.ExcludeInjectedPromptUsage = value
 	}
 	if nodes := _c.mutation.APIKeysIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
@@ -3106,6 +3131,18 @@ func (u *GroupUpsert) UpdateProfitSafetyBuffer() *GroupUpsert {
 // AddProfitSafetyBuffer adds v to the "profit_safety_buffer" field.
 func (u *GroupUpsert) AddProfitSafetyBuffer(v float64) *GroupUpsert {
 	u.Add(group.FieldProfitSafetyBuffer, v)
+	return u
+}
+
+// SetExcludeInjectedPromptUsage sets the "exclude_injected_prompt_usage" field.
+func (u *GroupUpsert) SetExcludeInjectedPromptUsage(v bool) *GroupUpsert {
+	u.Set(group.FieldExcludeInjectedPromptUsage, v)
+	return u
+}
+
+// UpdateExcludeInjectedPromptUsage sets the "exclude_injected_prompt_usage" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateExcludeInjectedPromptUsage() *GroupUpsert {
+	u.SetExcluded(group.FieldExcludeInjectedPromptUsage)
 	return u
 }
 
@@ -4477,6 +4514,20 @@ func (u *GroupUpsertOne) AddProfitSafetyBuffer(v float64) *GroupUpsertOne {
 func (u *GroupUpsertOne) UpdateProfitSafetyBuffer() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateProfitSafetyBuffer()
+	})
+}
+
+// SetExcludeInjectedPromptUsage sets the "exclude_injected_prompt_usage" field.
+func (u *GroupUpsertOne) SetExcludeInjectedPromptUsage(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetExcludeInjectedPromptUsage(v)
+	})
+}
+
+// UpdateExcludeInjectedPromptUsage sets the "exclude_injected_prompt_usage" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateExcludeInjectedPromptUsage() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateExcludeInjectedPromptUsage()
 	})
 }
 
@@ -6014,6 +6065,20 @@ func (u *GroupUpsertBulk) AddProfitSafetyBuffer(v float64) *GroupUpsertBulk {
 func (u *GroupUpsertBulk) UpdateProfitSafetyBuffer() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateProfitSafetyBuffer()
+	})
+}
+
+// SetExcludeInjectedPromptUsage sets the "exclude_injected_prompt_usage" field.
+func (u *GroupUpsertBulk) SetExcludeInjectedPromptUsage(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetExcludeInjectedPromptUsage(v)
+	})
+}
+
+// UpdateExcludeInjectedPromptUsage sets the "exclude_injected_prompt_usage" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateExcludeInjectedPromptUsage() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateExcludeInjectedPromptUsage()
 	})
 }
 
