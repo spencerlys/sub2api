@@ -911,7 +911,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", "No available accounts", streamStarted)
 				return
 			}
-			accountReleaseFunc, err := acquireSelectedAccountSlot(c, h.concurrencyHelper, selection, reqStream, &streamStarted, reqLog)
+			accountReleaseFunc, err := h.acquireSelectedAccountSlotOrReleaseSession(c, h.concurrencyHelper, selection, sessionKey, reqStream, &streamStarted, reqLog)
 			if err != nil {
 				reqLog.Warn("gateway.account_slot_acquire_failed", zap.Int64("account_id", account.ID), zap.Error(err))
 				// 等待超时/队列满（多为粘性账号忙）：排除该账号重新选号，其他账号也无法承接时才返回 429

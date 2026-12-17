@@ -43,6 +43,18 @@ func acquireSelectedAccountSlot(c *gin.Context, helper *ConcurrencyHelper, selec
 	)
 }
 
+// acquireSelectedAccountSlotOrReleaseSession 与 acquireSelectedAccountSlot 相同，但槽位获取失败
+// （等待超时 / 等待队列满 / 客户端断开）时立即释放选号时为该账号注册的会话槽：
+// 等待计划在选号阶段已占用 max_sessions 配额，而该账号此时尚未记入 sessionSlotAccounts，
+// 不在这里释放的话，换号重选或直接 429 后该会话会一直占槽到空闲超时。
+func (h *GatewayHandler) acquireSelectedAccountSlotOrReleaseSession(c *gin.Context, helper *ConcurrencyHelper, selection *service.AccountSelectionResult, sessionKey string, reqStream bool, streamStarted *bool, reqLog *zap.Logger) (func(), error) {
+	release, err := acquireSelectedAccountSlot(c, helper, selection, reqStream, streamStarted, reqLog)
+	if err != nil && selection != nil && selection.Account != nil {
+		h.gatewayService.ReleaseAccountSession(context.Background(), selection.Account, sessionKey)
+	}
+	return release, err
+}
+
 // incrementAccountRPMAfterForward 转发成功后递增账号 RPM 计数。
 // TOCTOU 竞态是已知且可接受的设计权衡，与 WindowCost 一致的 soft-limit 模式。
 func (h *GatewayHandler) incrementAccountRPMAfterForward(ctx context.Context, account *service.Account, reqLog *zap.Logger) {
