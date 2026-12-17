@@ -244,20 +244,31 @@ gateway:
   # 需要 gzip 压缩上游 JSON 请求体的主机白名单（空=关闭）。
   # 支持精确主机名和 "*.example.com" 通配。
   upstream_gzip_request_hosts: []
-  # Anthropic's own 404 not_found_error "model: <name>" on an OAuth/setup-token
-  # account is recorded per (model, account) for anthropic_model_not_found_ttl.
-  # Once at least anthropic_model_not_found_min_accounts distinct accounts got it
-  # and no Anthropic account served the model within
-  # anthropic_model_not_found_success_lookback, the model is marked platform-wide
-  # for anthropic_model_not_found_ttl: requests for it are answered locally with
-  # the same 404 and /v1/models hides it. Any later success clears the mark.
-  # Clear early with: HDEL "platform_model:{anthropic}:unavailable" <model>.
-  # TTL 0 = off.
-  # Anthropic 明确回复模型不存在（404 not_found_error "model: <name>"）时按（模型, 账号）记录；
-  # 至少 N 个不同账号收到、且回溯期内没有任何 Anthropic 账号成功返回该模型，才平台级标记，
-  # 之后本地返回同样的 404；任何一次成功都会立即清除标记。TTL 0 = 关闭。
+  # Hiding a model platform-wide after Anthropic's own 404 not_found_error
+  # "model: <name>" on OAuth/setup-token accounts is OFF by default
+  # (anthropic_model_not_found_min_accounts: 0 = never mark; nothing is read
+  # from or written to Redis for it). A per-account 404 can be plan or
+  # verification gating, and a new model can reach accounts at different times.
+  # When min_accounts > 0, each such 404 is recorded per (model, account) for
+  # anthropic_model_not_found_ttl together with its client request; the model is
+  # marked platform-wide once at least min_accounts distinct accounts, reached
+  # by at least 2 distinct client requests, got it and no Anthropic account
+  # served it within anthropic_model_not_found_success_lookback. A marked model
+  # is answered locally with the same 404 and hidden from /v1/models for
+  # anthropic_model_not_found_ttl, or only for
+  # anthropic_model_not_found_unserved_mark_ttl if no account was ever seen
+  # serving it (0 = never mark such a model). Any later success clears the mark.
+  # List / clear marks: GET / DELETE /api/v1/admin/accounts/anthropic-model-marks?model=<name>.
+  # Independent of these settings: when every candidate account of a request is
+  # excluded only by its own model-not-found cooldown, the answer is
+  # Anthropic's 404, not 503. TTL 0 also turns marking off.
+  # 平台级隐藏模型默认关闭（min_accounts 0 = 从不标记，不读写 Redis）。开启后：同一模型至少 N 个不同账号、
+  # 且来自至少 2 个不同客户端请求收到确定的 404，回溯期内无任何成功，才平台级标记并本地返回同样的 404；
+  # 从未见成功过的模型（如分批上线的新模型）标记最多 unserved_mark_ttl（默认 1h）。任何一次成功立即清除标记。
+  # 与此无关：所有候选账号都只因本账号「模型不存在」冷却被排除时，始终返回 Anthropic 的 404 而非 503。
   anthropic_model_not_found_ttl: 168h
-  anthropic_model_not_found_min_accounts: 3
+  anthropic_model_not_found_min_accounts: 0
+  anthropic_model_not_found_unserved_mark_ttl: 1h
   anthropic_model_not_found_success_lookback: 720h
   # OpenAI/Codex upstream response header timeout (seconds, 0=disabled)
   # OpenAI/Codex 等待上游响应头超时时间（秒，0=禁用本地响应头超时）

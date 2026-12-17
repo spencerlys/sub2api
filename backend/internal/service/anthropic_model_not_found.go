@@ -6,38 +6,79 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/tidwall/gjson"
 )
 
 // Anthropic reporting that a model does not exist (404 not_found_error
 // "model: <name>") is usually a platform fact, but not always: some accounts
-// get it for a model that works on others (plan or verification gated). Each
-// definitive 404 is therefore recorded per (model, account); the model is
-// marked platform-wide only when enough distinct accounts got it within
-// gateway.anthropic_model_not_found_ttl (gateway.anthropic_model_not_found_min_accounts)
+// get it for a model that works on others (plan or verification gated), and a
+// new model can reach accounts at different times. Hiding a model
+// platform-wide is therefore opt-in: gateway.anthropic_model_not_found_min_accounts
+// defaults to 0, and then nothing is recorded, read or marked.
+//
+// When enabled, each definitive 404 is recorded per (model, account) together
+// with the client request it came from. The model is marked platform-wide only
+// when at least min_accounts distinct accounts, reached by at least two
+// distinct client requests, got it within gateway.anthropic_model_not_found_ttl
 // and no Anthropic account served it within
-// gateway.anthropic_model_not_found_success_lookback. A success clears any
+// gateway.anthropic_model_not_found_success_lookback. A model no Anthropic
+// account was ever seen serving is marked for at most
+// gateway.anthropic_model_not_found_unserved_mark_ttl. A success clears any
 // mark at once. Marked models are answered locally with the same 404, so the
 // retired model is not probed again through other accounts. Redis errors fail
 // open (behave as if nothing were recorded).
+//
+// Independent of this setting, a request whose every candidate account is
+// excluded only by its own model-not-found cooldown is answered with
+// Anthropic's 404 instead of 503 (AnthropicModelNotFoundOnAllCandidates): that
+// is per-group state and hides nothing.
+
+// PlatformModelNotFoundRecord is one account's definitive 404 for a model.
+type PlatformModelNotFoundRecord struct {
+	Platform  string
+	Model     string
+	AccountID int64
+	// RequestID identifies the client request; marks need several distinct ones.
+	RequestID string
+	// Until is how long the record lives and the mark lifetime for a model
+	// that was served before.
+	Until time.Time
+	// UnservedUntil is the mark lifetime for a model no account was ever seen
+	// serving (zero = never mark such a model).
+	UnservedUntil time.Time
+	MinAccounts   int
+	MinRequests   int
+}
+
+// PlatformModelNotFoundResult reports the live records after a 404 was recorded.
+type PlatformModelNotFoundResult struct {
+	Accounts int
+	Requests int
+	Marked   bool
+	Until    time.Time
+}
 
 // PlatformModelUnavailableStore persists per-account definitive 404s, recent
 // successes and the resulting platform-wide marks. Implemented by the Redis
 // temp-unschedulable cache.
 type PlatformModelUnavailableStore interface {
-	// RecordPlatformModelNotFound records accountID's 404 for model until the
-	// given time and marks the model platform-wide when at least minAccounts
-	// distinct accounts have a live record and no success was recorded. It
-	// returns the distinct account count and whether the model is now marked.
-	RecordPlatformModelNotFound(ctx context.Context, platform, model string, accountID int64, until time.Time, minAccounts int) (int, bool, error)
+	// RecordPlatformModelNotFound records one account's 404 and marks the
+	// model platform-wide when the record's thresholds are met and the model
+	// was not served within the success lookback.
+	RecordPlatformModelNotFound(ctx context.Context, rec PlatformModelNotFoundRecord) (PlatformModelNotFoundResult, error)
 	// RecordPlatformModelServed records a success for lookback (0 = do not
-	// record) and clears the platform-wide mark and 404 records of model.
-	// It reports whether a mark was cleared.
+	// record a recent success), remembers that the model was served at all,
+	// and clears the platform-wide mark and 404 records of model. It reports
+	// whether a mark was cleared.
 	RecordPlatformModelServed(ctx context.Context, platform, model string, lookback time.Duration) (bool, error)
 	ListPlatformModelsUnavailable(ctx context.Context, platform string) (map[string]time.Time, error)
+	// ClearPlatformModelUnavailable removes the mark and 404 records of model.
+	ClearPlatformModelUnavailable(ctx context.Context, platform, model string) (bool, error)
 }
 
 const (
@@ -46,18 +87,32 @@ const (
 	anthropicModelNotFoundSnapshotTTL = 10 * time.Second
 	// anthropicModelNotFoundReadTimeout keeps a slow Redis from delaying requests.
 	anthropicModelNotFoundReadTimeout = 300 * time.Millisecond
+	// anthropicModelNotFoundMinRequests: the accounts behind a mark must have
+	// been reached by at least this many distinct client requests, so one
+	// request failing over across accounts can never mark a model by itself.
+	anthropicModelNotFoundMinRequests = 2
 	// anthropicModelServedWriteInterval throttles success writes per model per
 	// process; a success for a currently marked model is written at once.
 	anthropicModelServedWriteInterval = 10 * time.Minute
 	anthropicModelServedWriteTimeout  = 2 * time.Second
+	// anthropicModelServedWritesMax bounds the per-model throttle map.
+	anthropicModelServedWritesMax = 1024
 )
+
+type anthropicModelNotFoundSnapshot struct {
+	models    map[string]time.Time
+	fetchedAt time.Time
+}
 
 type anthropicModelNotFoundRegistry struct {
 	store PlatformModelUnavailableStore
 
-	mu        sync.Mutex
-	snapshot  map[string]time.Time
-	fetchedAt time.Time
+	// snapshot is read lock-free on the request path; a stale one is served
+	// while a single background refresh runs.
+	snapshot   atomic.Pointer[anthropicModelNotFoundSnapshot]
+	loadMu     sync.Mutex  // serializes the first-ever (blocking) load
+	refreshing atomic.Bool // single-flight guard for background refreshes
+	edits      atomic.Uint64
 
 	servedMu     sync.Mutex
 	servedWrites map[string]time.Time
@@ -65,22 +120,36 @@ type anthropicModelNotFoundRegistry struct {
 
 // cachedMarked reports whether model is in the cached snapshot (no I/O).
 func (r *anthropicModelNotFoundRegistry) cachedMarked(model string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	_, ok := r.snapshot[model]
+	snap := r.snapshot.Load()
+	if snap == nil {
+		return false
+	}
+	_, ok := snap.models[model]
 	return ok
 }
 
 // claimServedWrite reports whether a success write for model is due now and,
-// if so, reserves it.
+// if so, reserves it. The map is bounded: when full, entries past the
+// throttle interval are dropped, and if that is not enough it starts over.
 func (r *anthropicModelNotFoundRegistry) claimServedWrite(model string, force bool, now time.Time) bool {
 	r.servedMu.Lock()
 	defer r.servedMu.Unlock()
 	if r.servedWrites == nil {
 		r.servedWrites = map[string]time.Time{}
 	}
-	if last, ok := r.servedWrites[model]; ok && !force && now.Sub(last) < anthropicModelServedWriteInterval {
+	last, ok := r.servedWrites[model]
+	if ok && !force && now.Sub(last) < anthropicModelServedWriteInterval {
 		return false
+	}
+	if !ok && len(r.servedWrites) >= anthropicModelServedWritesMax {
+		for name, at := range r.servedWrites {
+			if now.Sub(at) >= anthropicModelServedWriteInterval {
+				delete(r.servedWrites, name)
+			}
+		}
+		if len(r.servedWrites) >= anthropicModelServedWritesMax {
+			r.servedWrites = map[string]time.Time{}
+		}
 	}
 	r.servedWrites[model] = now
 	return true
@@ -92,13 +161,8 @@ func (r *anthropicModelNotFoundRegistry) releaseServedWrite(model string) {
 	r.servedMu.Unlock()
 }
 
-func (r *anthropicModelNotFoundRegistry) models(ctx context.Context) map[string]time.Time {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if !r.fetchedAt.IsZero() && time.Since(r.fetchedAt) < anthropicModelNotFoundSnapshotTTL {
-		return r.snapshot
-	}
-	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), anthropicModelNotFoundReadTimeout)
+func (r *anthropicModelNotFoundRegistry) fetch(base context.Context) *anthropicModelNotFoundSnapshot {
+	readCtx, cancel := context.WithTimeout(base, anthropicModelNotFoundReadTimeout)
 	defer cancel()
 	models, err := r.store.ListPlatformModelsUnavailable(readCtx, PlatformAnthropic)
 	if err != nil {
@@ -106,15 +170,69 @@ func (r *anthropicModelNotFoundRegistry) models(ctx context.Context) map[string]
 		slog.Warn("anthropic_model_not_found_list_failed", "error", err)
 		models = nil
 	}
-	r.snapshot = models
-	r.fetchedAt = time.Now()
-	return r.snapshot
+	return &anthropicModelNotFoundSnapshot{models: models, fetchedAt: time.Now()}
 }
 
-func (r *anthropicModelNotFoundRegistry) invalidate() {
-	r.mu.Lock()
-	r.fetchedAt = time.Time{}
-	r.mu.Unlock()
+// models returns the cached platform-wide set. Only the first-ever call waits
+// for Redis (bounded by the read timeout); afterwards a stale snapshot is
+// returned at once and refreshed in the background.
+func (r *anthropicModelNotFoundRegistry) models(ctx context.Context) map[string]time.Time {
+	snap := r.snapshot.Load()
+	if snap == nil {
+		r.loadMu.Lock()
+		snap = r.snapshot.Load()
+		if snap == nil {
+			snap = r.fetch(context.WithoutCancel(ctx))
+			r.snapshot.Store(snap)
+		}
+		r.loadMu.Unlock()
+		return snap.models
+	}
+	if time.Since(snap.fetchedAt) >= anthropicModelNotFoundSnapshotTTL {
+		r.refreshAsync()
+	}
+	return snap.models
+}
+
+func (r *anthropicModelNotFoundRegistry) refreshAsync() {
+	if !r.refreshing.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer r.refreshing.Store(false)
+		edits := r.edits.Load()
+		snap := r.fetch(context.Background())
+		if r.edits.Load() != edits {
+			// A local mark or clear landed while reading: keep it; the snapshot
+			// stays stale, so the next request refreshes again.
+			return
+		}
+		r.snapshot.Store(snap)
+	}()
+}
+
+// apply records a local mark (until non-zero) or clear in the snapshot so this
+// instance sees it at once.
+func (r *anthropicModelNotFoundRegistry) apply(model string, until time.Time) {
+	r.edits.Add(1)
+	for {
+		old := r.snapshot.Load()
+		if old == nil {
+			return // the first load reads the store anyway
+		}
+		next := make(map[string]time.Time, len(old.models)+1)
+		for name, at := range old.models {
+			next[name] = at
+		}
+		if until.IsZero() {
+			delete(next, model)
+		} else {
+			next[model] = until
+		}
+		if r.snapshot.CompareAndSwap(old, &anthropicModelNotFoundSnapshot{models: next, fetchedAt: old.fetchedAt}) {
+			return
+		}
+	}
 }
 
 // SetPlatformModelUnavailableStore wires the optional platform-wide store.
@@ -126,11 +244,11 @@ func (s *RateLimitService) SetPlatformModelUnavailableStore(store PlatformModelU
 	s.anthropicModelNotFound = &anthropicModelNotFoundRegistry{store: store}
 }
 
-func (s *RateLimitService) anthropicModelNotFoundMinAccounts() int {
-	if s == nil || s.cfg == nil || s.cfg.Gateway.AnthropicModelNotFoundMinAccounts < 1 {
-		return 1
-	}
-	return s.cfg.Gateway.AnthropicModelNotFoundMinAccounts
+// anthropicModelNotFoundEnabled reports whether platform-wide marking is on:
+// a store is wired, the record TTL is positive and min_accounts is at least 1.
+func (s *RateLimitService) anthropicModelNotFoundEnabled() bool {
+	return s != nil && s.cfg != nil && s.anthropicModelNotFound != nil &&
+		s.cfg.Gateway.AnthropicModelNotFoundTTL > 0 && s.cfg.Gateway.AnthropicModelNotFoundMinAccounts > 0
 }
 
 func (s *RateLimitService) anthropicModelSuccessLookback() time.Duration {
@@ -140,17 +258,10 @@ func (s *RateLimitService) anthropicModelSuccessLookback() time.Duration {
 	return s.cfg.Gateway.AnthropicModelNotFoundSuccessLookback
 }
 
-func (s *RateLimitService) anthropicModelNotFoundTTL() time.Duration {
-	if s == nil || s.cfg == nil || s.anthropicModelNotFound == nil {
-		return 0
-	}
-	return s.cfg.Gateway.AnthropicModelNotFoundTTL
-}
-
 // anthropicNotFoundModels returns the live platform-wide set (nil when the
-// feature is off or Redis failed).
+// feature is off or Redis failed). When off, no Redis read happens.
 func (s *RateLimitService) anthropicNotFoundModels(ctx context.Context) map[string]time.Time {
-	if s.anthropicModelNotFoundTTL() <= 0 {
+	if !s.anthropicModelNotFoundEnabled() {
 		return nil
 	}
 	models := s.anthropicModelNotFound.models(ctx)
@@ -165,6 +276,21 @@ func (s *RateLimitService) anthropicNotFoundModels(ctx context.Context) map[stri
 		}
 	}
 	return live
+}
+
+// anthropicModelNotFoundRequestID identifies the client request behind ctx
+// (the server-generated client request id, else the request id).
+func anthropicModelNotFoundRequestID(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if id, _ := ctx.Value(ctxkey.ClientRequestID).(string); strings.TrimSpace(id) != "" {
+		return strings.TrimSpace(id)
+	}
+	if id, _ := ctx.Value(ctxkey.RequestID).(string); strings.TrimSpace(id) != "" {
+		return strings.TrimSpace(id)
+	}
+	return ""
 }
 
 // anthropicDefinitiveModelNotFound extracts <name> from Anthropic's exact
@@ -188,12 +314,12 @@ func anthropicDefinitiveModelNotFound(statusCode int, body []byte) (string, bool
 
 // markAnthropicPlatformModelNotFound records an Anthropic OAuth/setup-token
 // account's definitive 404 for exactly the model this gateway sent, and lets
-// the store mark the model platform-wide once enough distinct accounts agree
-// and nothing served it recently. The per-account cooldown is written
+// the store mark the model platform-wide once enough distinct accounts and
+// client requests agree and nothing served it recently. Does nothing (no
+// Redis access) while the feature is off. The per-account cooldown is written
 // separately.
 func (s *RateLimitService) markAnthropicPlatformModelNotFound(ctx context.Context, account *Account, requestedModel string, statusCode int, body []byte) {
-	ttl := s.anthropicModelNotFoundTTL()
-	if ttl <= 0 || account == nil || account.Platform != PlatformAnthropic || !account.IsAnthropicOAuthOrSetupToken() || account.IsPoolMode() {
+	if !s.anthropicModelNotFoundEnabled() || account == nil || account.Platform != PlatformAnthropic || !account.IsAnthropicOAuthOrSetupToken() || account.IsPoolMode() {
 		return
 	}
 	model, ok := anthropicDefinitiveModelNotFound(statusCode, body)
@@ -212,27 +338,51 @@ func (s *RateLimitService) markAnthropicPlatformModelNotFound(ctx context.Contex
 	if !sent {
 		return
 	}
-	until := time.Now().Add(ttl)
-	minAccounts := s.anthropicModelNotFoundMinAccounts()
-	accounts, marked, err := s.anthropicModelNotFound.store.RecordPlatformModelNotFound(ctx, PlatformAnthropic, model, account.ID, until, minAccounts)
+	requestID := anthropicModelNotFoundRequestID(ctx)
+	if requestID == "" {
+		// Distinct requests cannot be told apart: record nothing.
+		return
+	}
+	now := time.Now()
+	until := now.Add(s.cfg.Gateway.AnthropicModelNotFoundTTL)
+	var unservedUntil time.Time
+	if unserved := s.cfg.Gateway.AnthropicModelNotFoundUnservedMarkTTL; unserved > 0 {
+		unservedUntil = now.Add(unserved)
+		if unservedUntil.After(until) {
+			unservedUntil = until
+		}
+	}
+	rec := PlatformModelNotFoundRecord{
+		Platform:      PlatformAnthropic,
+		Model:         model,
+		AccountID:     account.ID,
+		RequestID:     requestID,
+		Until:         until,
+		UnservedUntil: unservedUntil,
+		MinAccounts:   s.cfg.Gateway.AnthropicModelNotFoundMinAccounts,
+		MinRequests:   anthropicModelNotFoundMinRequests,
+	}
+	res, err := s.anthropicModelNotFound.store.RecordPlatformModelNotFound(ctx, rec)
 	if err != nil {
 		slog.Warn("anthropic_model_not_found_record_failed", "model", model, "account_id", account.ID, "error", err)
 		return
 	}
-	if !marked {
-		slog.Info("anthropic_model_not_found_recorded", "model", model, "account_id", account.ID, "distinct_accounts", accounts, "min_accounts", minAccounts)
+	if !res.Marked || !res.Until.After(now) {
+		slog.Info("anthropic_model_not_found_recorded", "model", model, "account_id", account.ID,
+			"distinct_accounts", res.Accounts, "distinct_requests", res.Requests, "min_accounts", rec.MinAccounts)
 		return
 	}
-	s.anthropicModelNotFound.invalidate()
-	slog.Warn("anthropic_model_not_found_marked_platform_wide", "model", model, "account_id", account.ID, "distinct_accounts", accounts, "until", until)
+	s.anthropicModelNotFound.apply(model, res.Until)
+	slog.Warn("anthropic_model_not_found_marked_platform_wide", "model", model, "account_id", account.ID,
+		"distinct_accounts", res.Accounts, "distinct_requests", res.Requests, "until", res.Until)
 }
 
 // NoteAnthropicModelServed records that an Anthropic account successfully
 // served the given upstream model names. Writes are throttled per model per
 // process and run off the request path; a success for a marked model clears
-// the mark at once.
+// the mark at once. Does nothing while the feature is off.
 func (s *RateLimitService) NoteAnthropicModelServed(account *Account, models ...string) {
-	if s.anthropicModelNotFoundTTL() <= 0 || account == nil || account.Platform != PlatformAnthropic {
+	if !s.anthropicModelNotFoundEnabled() || account == nil || account.Platform != PlatformAnthropic {
 		return
 	}
 	registry := s.anthropicModelNotFound
@@ -262,12 +412,40 @@ func (s *RateLimitService) NoteAnthropicModelServed(account *Account, models ...
 					return
 				}
 				if cleared {
-					registry.invalidate()
+					registry.apply(model, time.Time{})
 					slog.Warn("anthropic_model_not_found_cleared_by_success", "model", model, "account_id", account.ID)
 				}
 			}(model)
 		}
 	}
+}
+
+// AnthropicModelNotFoundMarks lists the live platform-wide marks straight from
+// the store (admin view; works whether or not marking is enabled).
+func (s *RateLimitService) AnthropicModelNotFoundMarks(ctx context.Context) (map[string]time.Time, error) {
+	if s == nil || s.anthropicModelNotFound == nil {
+		return map[string]time.Time{}, nil
+	}
+	return s.anthropicModelNotFound.store.ListPlatformModelsUnavailable(ctx, PlatformAnthropic)
+}
+
+// ClearAnthropicModelNotFoundMark removes the platform-wide mark and the
+// per-account 404 records of model. Other instances drop it within one
+// snapshot period.
+func (s *RateLimitService) ClearAnthropicModelNotFoundMark(ctx context.Context, model string) (bool, error) {
+	model = strings.TrimSpace(model)
+	if s == nil || s.anthropicModelNotFound == nil || model == "" {
+		return false, nil
+	}
+	cleared, err := s.anthropicModelNotFound.store.ClearPlatformModelUnavailable(ctx, PlatformAnthropic, model)
+	if err != nil {
+		return false, err
+	}
+	s.anthropicModelNotFound.apply(model, time.Time{})
+	if cleared {
+		slog.Warn("anthropic_model_not_found_cleared_by_admin", "model", model)
+	}
+	return cleared, nil
 }
 
 // anthropicOAuthWireModel is the model name an Anthropic OAuth/setup-token

@@ -354,8 +354,10 @@ type PricingService struct {
 	// fallback/override 文件在最近一次成功重建时的内容指纹，定时器据此判断是否
 	// 需要从本地目录缓存重建叠加层。
 	customFilesHash string
-	// familyFallbackWarned 按"请求模型→命中条目"去重模型系列兜底的告警。
-	familyFallbackWarned sync.Map
+	// familyFallbackWarned 按"请求模型→命中条目"去重模型系列兜底的告警（有上限，见 warnFamilyFallback）。
+	familyFallbackMu       sync.Mutex
+	familyFallbackWarned   map[string]struct{}
+	familyFallbackLastWarn time.Time
 
 	// 停止信号
 	stopCh chan struct{}
@@ -1769,9 +1771,17 @@ func (s *PricingService) familyCandidateLess(aLower, aKey, bLower, bKey, pattern
 	return aKey < bKey
 }
 
+const (
+	// familyFallbackWarnedMax 限制去重表大小：模型名来自客户端输入，不能无限增长。
+	familyFallbackWarnedMax = 1024
+	// familyFallbackOverflowWarnInterval 去重表满后，新组合的告警全局限频。
+	familyFallbackOverflowWarnInterval = 10 * time.Second
+)
+
 // warnFamilyFallback 对按系列猜价的命中打 WARN（每个 模型→条目 组合每进程一次）。
+// 去重表满（familyFallbackWarnedMax）后不再记新组合，新组合的告警全局每 10 秒最多一条。
 func (s *PricingService) warnFamilyFallback(model, key string) {
-	if _, seen := s.familyFallbackWarned.LoadOrStore(model+"\x00"+key, struct{}{}); seen {
+	if !s.claimFamilyFallbackWarn(model+"\x00"+key, time.Now()) {
 		return
 	}
 	logger.L().Warn("pricing.model_family_fallback",
@@ -1780,6 +1790,27 @@ func (s *PricingService) warnFamilyFallback(model, key string) {
 		zap.String("matched_entry", key),
 		zap.String("hint", "no exact price entry for this model; add one to the pricing data"),
 	)
+}
+
+func (s *PricingService) claimFamilyFallbackWarn(id string, now time.Time) bool {
+	s.familyFallbackMu.Lock()
+	defer s.familyFallbackMu.Unlock()
+	if _, seen := s.familyFallbackWarned[id]; seen {
+		return false
+	}
+	if len(s.familyFallbackWarned) < familyFallbackWarnedMax {
+		if s.familyFallbackWarned == nil {
+			s.familyFallbackWarned = make(map[string]struct{})
+		}
+		s.familyFallbackWarned[id] = struct{}{}
+		s.familyFallbackLastWarn = now
+		return true
+	}
+	if now.Sub(s.familyFallbackLastWarn) < familyFallbackOverflowWarnInterval {
+		return false
+	}
+	s.familyFallbackLastWarn = now
+	return true
 }
 
 // matchOpenAIModel OpenAI 模型回退匹配策略

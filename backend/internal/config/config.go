@@ -1200,16 +1200,20 @@ type GatewayConfig struct {
 	FailoverOn400 bool `mapstructure:"failover_on_400"`
 
 	// AnthropicModelNotFoundTTL：Anthropic OAuth 账号收到上游确定的 404
-	// not_found_error "model: <模型>" 时，按（模型, 账号）记录该 404 的时长，也是平台级标记的时长
-	// （默认 168h）。达到下面的账号数阈值且近期无成功时，该模型被标记为平台级不存在：
-	// /v1/messages、count_tokens 直接本地返回同样的 404，不再拿另一个账号去上游重试；
-	// /v1/models 也不再列出它。0 表示关闭。
+	// not_found_error "model: <模型>" 时，按（模型, 账号）记录该 404 的时长，也是（曾被服务过的模型的）
+	// 平台级标记时长（默认 168h）。只有 AnthropicModelNotFoundMinAccounts > 0 时才会记录与标记；
+	// 标记后 /v1/messages、count_tokens 直接本地返回同样的 404，/v1/models 也不再列出它。0 表示关闭。
 	AnthropicModelNotFoundTTL time.Duration `mapstructure:"anthropic_model_not_found_ttl"`
 	// AnthropicModelNotFoundMinAccounts：同一模型在上述时长内至少被这么多个不同的 OAuth 账号
-	// 回复确定的 404 才做平台级标记（默认 3；小于 1 按 1 处理）。单个账号的 404 可能只是该账号的套餐/验证问题。
+	// 回复确定的 404（且这些 404 来自至少 2 个不同的客户端请求）才做平台级标记。
+	// 默认 0 = 从不做平台级标记（不读写 Redis）。单个账号的 404 可能只是该账号的套餐/验证问题。
+	// 与此无关：某请求的所有候选账号都只因本账号的「模型不存在」冷却被排除时，始终返回 Anthropic 的 404 而不是 503。
 	AnthropicModelNotFoundMinAccounts int `mapstructure:"anthropic_model_not_found_min_accounts"`
+	// AnthropicModelNotFoundUnservedMarkTTL：从未见任何 Anthropic 账号成功返回过的模型（如分批上线的新模型），
+	// 平台级标记最多保持这么久（默认 1h；0 = 从不标记这类模型）。
+	AnthropicModelNotFoundUnservedMarkTTL time.Duration `mapstructure:"anthropic_model_not_found_unserved_mark_ttl"`
 	// AnthropicModelNotFoundSuccessLookback：该时长内任一 Anthropic 账号成功返回过该模型，
-	// 就不做平台级标记；成功也会立即清除已有标记（默认 720h，0 = 不记录、不检查成功）。
+	// 就不做平台级标记；成功也会立即清除已有标记（默认 720h，0 = 不按近期成功拦截标记）。
 	AnthropicModelNotFoundSuccessLookback time.Duration `mapstructure:"anthropic_model_not_found_success_lookback"`
 
 	// 账户切换最大次数（遇到上游错误时切换到其他账户的次数上限）
@@ -2788,7 +2792,8 @@ func setDefaults() {
 	viper.SetDefault("gateway.sse_event_max_bytes", int64(0))
 	viper.SetDefault("gateway.sse_event_max_lines", 4096)
 	viper.SetDefault("gateway.anthropic_model_not_found_ttl", 7*24*time.Hour)
-	viper.SetDefault("gateway.anthropic_model_not_found_min_accounts", 3)
+	viper.SetDefault("gateway.anthropic_model_not_found_min_accounts", 0)
+	viper.SetDefault("gateway.anthropic_model_not_found_unserved_mark_ttl", time.Hour)
 	viper.SetDefault("gateway.anthropic_model_not_found_success_lookback", 720*time.Hour)
 	viper.SetDefault("gateway.scheduling.sticky_session_max_waiting", 3)
 	viper.SetDefault("gateway.scheduling.sticky_session_wait_timeout", 120*time.Second)
@@ -3973,6 +3978,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Gateway.AnthropicModelNotFoundMinAccounts < 0 {
 		return fmt.Errorf("gateway.anthropic_model_not_found_min_accounts must be non-negative")
+	}
+	if c.Gateway.AnthropicModelNotFoundUnservedMarkTTL < 0 {
+		return fmt.Errorf("gateway.anthropic_model_not_found_unserved_mark_ttl must be non-negative")
 	}
 	if c.Gateway.AnthropicModelNotFoundSuccessLookback < 0 {
 		return fmt.Errorf("gateway.anthropic_model_not_found_success_lookback must be non-negative")

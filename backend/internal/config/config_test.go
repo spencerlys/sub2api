@@ -599,15 +599,18 @@ func TestLoadAnthropicModelNotFoundTTL(t *testing.T) {
 	cfg, err := Load()
 	require.NoError(t, err)
 	require.Equal(t, 7*24*time.Hour, cfg.Gateway.AnthropicModelNotFoundTTL)
-	require.Equal(t, 3, cfg.Gateway.AnthropicModelNotFoundMinAccounts)
+	require.Zero(t, cfg.Gateway.AnthropicModelNotFoundMinAccounts, "platform-wide marking is off by default")
+	require.Equal(t, time.Hour, cfg.Gateway.AnthropicModelNotFoundUnservedMarkTTL)
 	require.Equal(t, 720*time.Hour, cfg.Gateway.AnthropicModelNotFoundSuccessLookback)
 
 	resetViperWithJWTSecret(t)
 	t.Setenv("GATEWAY_ANTHROPIC_MODEL_NOT_FOUND_MIN_ACCOUNTS", "5")
 	t.Setenv("GATEWAY_ANTHROPIC_MODEL_NOT_FOUND_SUCCESS_LOOKBACK", "48h")
+	t.Setenv("GATEWAY_ANTHROPIC_MODEL_NOT_FOUND_UNSERVED_MARK_TTL", "15m")
 	cfg, err = Load()
 	require.NoError(t, err)
 	require.Equal(t, 5, cfg.Gateway.AnthropicModelNotFoundMinAccounts)
+	require.Equal(t, 15*time.Minute, cfg.Gateway.AnthropicModelNotFoundUnservedMarkTTL)
 	require.Equal(t, 48*time.Hour, cfg.Gateway.AnthropicModelNotFoundSuccessLookback)
 
 	resetViperWithJWTSecret(t)
@@ -621,6 +624,11 @@ func TestLoadAnthropicModelNotFoundTTL(t *testing.T) {
 	cfg, err = Load()
 	require.NoError(t, err)
 	require.Equal(t, 72*time.Hour, cfg.Gateway.AnthropicModelNotFoundTTL)
+
+	resetViperWithJWTSecret(t)
+	t.Setenv("GATEWAY_ANTHROPIC_MODEL_NOT_FOUND_UNSERVED_MARK_TTL", "-1s")
+	_, err = Load()
+	require.ErrorContains(t, err, "anthropic_model_not_found_unserved_mark_ttl")
 }
 
 func TestLoadDefaultOpenAIFirstOutputTimeoutsDisabled(t *testing.T) {
