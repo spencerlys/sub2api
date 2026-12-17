@@ -908,7 +908,40 @@ func extractSystemTextAndCacheControl(system any) (string, any) {
 	}
 }
 
+// Text the mimic path wraps around the client's own system prompt when it
+// moves that prompt into the message history.
+const (
+	claudeOAuthClientSystemInstructionPrefix = "[System Instructions]\n"
+	claudeOAuthClientSystemAckText           = "Understood. I will follow these instructions."
+)
+
+// claudeOAuthSystemInjection describes what rewriteSystemForNonClaudeCodeWithPromptBlocksDetailed
+// did to the request. The injected-prompt usage offset depends on it: the extra
+// tokens differ depending on whether the client's system prompt was moved into
+// the messages, and are unknowable when it was dropped.
+type claudeOAuthSystemInjection int
+
+const (
+	// claudeOAuthSystemInjectionNone: the system blocks were not injected.
+	claudeOAuthSystemInjectionNone claudeOAuthSystemInjection = iota
+	// claudeOAuthSystemInjectionNoClientSystem: injected; the client sent no system prompt.
+	claudeOAuthSystemInjectionNoClientSystem
+	// claudeOAuthSystemInjectionClientSystemMoved: injected; the client's system prompt
+	// was moved into a leading user/assistant message pair.
+	claudeOAuthSystemInjectionClientSystemMoved
+	// claudeOAuthSystemInjectionClientSystemDropped: injected; the client's system prompt
+	// (already Claude Code shaped) was replaced, not moved.
+	claudeOAuthSystemInjectionClientSystemDropped
+)
+
 func rewriteSystemForNonClaudeCodeWithPromptBlocks(body []byte, system any, expansionPrompt string, blocksConfig string) []byte {
+	out, _ := rewriteSystemForNonClaudeCodeWithPromptBlocksDetailed(body, system, expansionPrompt, blocksConfig)
+	return out
+}
+
+// rewriteSystemForNonClaudeCodeWithPromptBlocksDetailed is rewriteSystemForNonClaudeCodeWithPromptBlocks
+// that also reports whether, and in which shape, the system blocks were injected.
+func rewriteSystemForNonClaudeCodeWithPromptBlocksDetailed(body []byte, system any, expansionPrompt string, blocksConfig string) ([]byte, claudeOAuthSystemInjection) {
 	system = normalizeSystemParam(system)
 	expansionPrompt = defaultClaudeOAuthExpansionPrompt(expansionPrompt)
 
@@ -934,12 +967,15 @@ func rewriteSystemForNonClaudeCodeWithPromptBlocks(body []byte, system any, expa
 	}
 	if blockErr != nil {
 		logger.LegacyPrintf("service.gateway", "Warning: failed to build default Claude OAuth system blocks: %v", blockErr)
-		return body
+		return body, claudeOAuthSystemInjectionNone
 	}
 	out, ok := setJSONRawBytes(body, "system", buildJSONArrayRaw(systemBlocks))
 	if !ok {
 		logger.LegacyPrintf("service.gateway", "Warning: failed to set Claude Code system prompt")
-		return body
+		return body, claudeOAuthSystemInjectionNone
+	}
+	if originalSystemText == "" {
+		return out, claudeOAuthSystemInjectionNoClientSystem
 	}
 
 	// 3. 将原始 system prompt 作为 user/assistant 消息对注入到 messages 开头
@@ -948,7 +984,7 @@ func rewriteSystemForNonClaudeCodeWithPromptBlocks(body []byte, system any, expa
 	if originalSystemText != "" && originalSystemText != ccPromptTrimmed && !hasClaudeCodePrefix(originalSystemText) {
 		instructionBlock := map[string]any{
 			"type": "text",
-			"text": "[System Instructions]\n" + originalSystemText,
+			"text": claudeOAuthClientSystemInstructionPrefix + originalSystemText,
 		}
 		if originalSystemCacheControl != nil {
 			instructionBlock["cache_control"] = originalSystemCacheControl
@@ -962,12 +998,12 @@ func rewriteSystemForNonClaudeCodeWithPromptBlocks(body []byte, system any, expa
 		ackMsg, err2 := json.Marshal(map[string]any{
 			"role": "assistant",
 			"content": []map[string]any{
-				{"type": "text", "text": "Understood. I will follow these instructions."},
+				{"type": "text", "text": claudeOAuthClientSystemAckText},
 			},
 		})
 		if err1 != nil || err2 != nil {
 			logger.LegacyPrintf("service.gateway", "Warning: failed to marshal system-to-messages injection")
-			return out
+			return out, claudeOAuthSystemInjectionClientSystemDropped
 		}
 
 		// 重建 messages 数组：[instruction, ack, ...originalMessages]
@@ -980,12 +1016,14 @@ func rewriteSystemForNonClaudeCodeWithPromptBlocks(body []byte, system any, expa
 			})
 		}
 
-		if next, setOk := setJSONRawBytes(out, "messages", buildJSONArrayRaw(items)); setOk {
-			out = next
+		next, setOk := setJSONRawBytes(out, "messages", buildJSONArrayRaw(items))
+		if !setOk {
+			return out, claudeOAuthSystemInjectionClientSystemDropped
 		}
+		return next, claudeOAuthSystemInjectionClientSystemMoved
 	}
 
-	return out
+	return out, claudeOAuthSystemInjectionClientSystemDropped
 }
 
 type cacheControlPath struct {

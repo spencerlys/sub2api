@@ -96,13 +96,14 @@ func extractFirstUserText(body []byte) string {
 //
 // 此 block 不带 cache_control（与真实 CLI 一致；cache breakpoint 由后续的
 // Claude Code prompt block 承担）。
+// claudeCodeBillingAttributionFormat is the billing attribution block text;
+// the arguments are the CLI version and the per-request fingerprint.
+const claudeCodeBillingAttributionFormat = "x-anthropic-billing-header: cc_version=%s.%s; cc_entrypoint=cli;"
+
 func buildBillingAttributionText(body []byte, cliVersion string) (string, error) {
 	if cliVersion == "" {
 		return "", fmt.Errorf("cliVersion required")
 	}
 	fp := computeClaudeCodeFingerprint(body, cliVersion)
-	return fmt.Sprintf(
-		"x-anthropic-billing-header: cc_version=%s.%s; cc_entrypoint=cli;",
-		cliVersion, fp,
-	), nil
+	return fmt.Sprintf(claudeCodeBillingAttributionFormat, cliVersion, fp), nil
 }

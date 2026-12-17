@@ -619,6 +619,9 @@ func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpA
 		// 请求整流器配置
 		adminSettings.GET("/rectifier", h.Admin.Setting.GetRectifierSettings)
 		adminSettings.PUT("/rectifier", h.Admin.Setting.UpdateRectifierSettings)
+		// Claude OAuth 伪装注入提示词的 usage 扣减（按模型校准值 + 模板哈希）
+		adminSettings.GET("/injected-prompt-usage-offsets", h.Admin.Setting.GetInjectedPromptUsageOffsets)
+		adminSettings.PUT("/injected-prompt-usage-offsets", h.Admin.Setting.UpdateInjectedPromptUsageOffsets)
 		// Beta 策略配置
 		adminSettings.GET("/beta-policy", h.Admin.Setting.GetBetaPolicySettings)
 		adminSettings.PUT("/beta-policy", h.Admin.Setting.UpdateBetaPolicySettings)
