@@ -167,6 +167,8 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		}
 	}()
 	beginUpstreamResponseModelObservation(c)
+	// A failover attempt must not inherit the previous attempt's usage offset.
+	setInjectedUsageAdjuster(c, nil)
 
 	// Web Search 模拟：纯 web_search 请求时，直接调用搜索 API 构造响应
 	if account != nil && s.shouldEmulateWebSearch(ctx, account, parsed.GroupID, parsed.Body.Bytes()) {
@@ -264,6 +266,14 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 
 	shouldMimicClaudeCode := account.IsOAuth() && !isClaudeCode
 
+	// Injected-prompt usage offset inputs (see gateway_injected_usage_offset.go).
+	// Only gathered for groups that opted in; nothing here changes the upstream body.
+	injectedUsageGroupCfg := injectedUsageGroup(ctx)
+	systemInjection := claudeOAuthSystemInjectionNone
+	clientSentCacheControl := false
+	var injectionEnabledForOffset bool
+	var injectionPromptForOffset, injectionBlocksForOffset string
+
 	if shouldMimicClaudeCode {
 		// 与 Parrot 对齐：OAuth 账号无条件重写 system（即使客户端已发了 Claude Code
 		// 风格的 system prompt）。原因：第三方工具（opencode 等）会发 "You are Claude
@@ -273,9 +283,16 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		systemRaw, _ := parsed.SystemValue()
 		systemPromptInjectionEnabled, systemPrompt, systemPromptBlocks := s.claudeOAuthSystemPromptInjectionSettings(ctx)
 		if systemPromptInjectionEnabled {
-			if err := replaceBody(rewriteSystemForNonClaudeCodeWithPromptBlocks(body, systemRaw, systemPrompt, systemPromptBlocks)); err != nil {
+			if injectedUsageGroupCfg != nil {
+				// Must look at the client's body before the rewrite adds cache_control.
+				clientSentCacheControl = requestBodyHasCacheControl(body)
+			}
+			rewritten, injection := rewriteSystemForNonClaudeCodeWithPromptBlocksDetailed(body, systemRaw, systemPrompt, systemPromptBlocks)
+			if err := replaceBody(rewritten); err != nil {
 				return nil, err
 			}
+			systemInjection = injection
+			injectionEnabledForOffset, injectionPromptForOffset, injectionBlocksForOffset = systemPromptInjectionEnabled, systemPrompt, systemPromptBlocks
 		}
 
 		normalizeOpts := claudeOAuthNormalizeOptions{}
@@ -379,6 +396,12 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 			return nil, err
 		}
 	}
+
+	// Decided once per attempt and read by the response handlers after the
+	// retry loop, so signature/budget rectifier retries get the same treatment
+	// (they resend the same injected system blocks).
+	setInjectedUsageAdjuster(c, s.resolveInjectedUsageAdjuster(ctx, account, injectedUsageGroupCfg, reqModel, systemInjection,
+		clientSentCacheControl, injectionEnabledForOffset, injectionPromptForOffset, injectionBlocksForOffset))
 
 	// 获取凭证
 	token, tokenType, err := s.GetAccessToken(ctx, account)

@@ -922,6 +922,10 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 
 	needModelReplace := originalModel != mappedModel
 	clientModel := compositeClientModel(ctx, "")
+	injectedUsage := injectedUsageAdjusterFromContext(c)
+	if injectedUsage != nil {
+		injectedUsage.requestID = resp.Header.Get("x-request-id")
+	}
 	clientDisconnected := false // 客户端断开标志，断开后继续读取上游以获取完整usage
 	toolNameRestorer := newToolNameStreamRestorer(toolNameRewriteFromContext(c))
 	sawTerminalEvent := false
@@ -1101,32 +1105,31 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		if anthropicStreamEventIsTerminal(eventName, dataLine) {
 			sawTerminalEvent = true
 		}
-		if !eventChanged {
-			block := ""
-			if eventName != "" {
-				block = "event: " + eventName + "\n"
-			}
-			block += "data: " + dataLine + "\n\n"
-			return []string{block}, dataLine, usagePatch, nil
+		outData := dataLine
+		if eventChanged {
+			if newData, err := json.Marshal(event); err == nil {
+				outData = string(newData)
+			} // 序列化失败，直接透传原始数据
 		}
 
-		newData, err := json.Marshal(event)
-		if err != nil {
-			// 序列化失败，直接透传原始数据
-			block := ""
-			if eventName != "" {
-				block = "event: " + eventName + "\n"
+		// Injected-prompt usage offset: rewrite only the usage numbers of the
+		// outgoing payload and bill from that same payload.
+		if injectedUsage != nil && (eventType == "message_start" || eventType == "message_delta") {
+			if adjusted, changed := injectedUsage.adjustSSEData(eventType, []byte(outData)); changed {
+				var adjustedEvent map[string]any
+				if err := json.Unmarshal(adjusted, &adjustedEvent); err == nil {
+					outData = string(adjusted)
+					usagePatch = s.extractSSEUsagePatch(adjustedEvent)
+				}
 			}
-			block += "data: " + dataLine + "\n\n"
-			return []string{block}, dataLine, usagePatch, nil
 		}
 
 		block := ""
 		if eventName != "" {
 			block = "event: " + eventName + "\n"
 		}
-		block += "data: " + string(newData) + "\n\n"
-		return []string{block}, string(newData), usagePatch, nil
+		block += "data: " + outData + "\n\n"
+		return []string{block}, outData, usagePatch, nil
 	}
 
 	flushCarry := func() {
@@ -1681,6 +1684,12 @@ func (s *GatewayService) handleNonStreamingResponse(ctx context.Context, resp *h
 				body = newBody
 			}
 		}
+	}
+
+	// Injected-prompt usage offset: rewrite body.usage numbers and bill from them.
+	if injectedUsage := injectedUsageAdjusterFromContext(c); injectedUsage != nil {
+		injectedUsage.requestID = resp.Header.Get("x-request-id")
+		body = injectedUsage.adjustNonStreamBody(body, &response.Usage)
 	}
 
 	// 如果有模型映射，替换响应中的model字段
