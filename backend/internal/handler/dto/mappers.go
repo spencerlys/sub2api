@@ -161,6 +161,7 @@ func GroupFromServiceAdmin(g *service.Group) *AdminGroup {
 		ForceOpenAIFast:             g.ForceOpenAIFast,
 		ForceOpenAIUltrafast:        g.ForceOpenAIUltrafast,
 		StrictThinkingSignatures:    g.StrictThinkingSignatures,
+		ExcludeInjectedPromptUsage:  g.ExcludeInjectedPromptUsage,
 		FreeOpenAIFast:              g.FreeOpenAIFast,
 		OwnerPayoutMultiplier:       &ownerPayoutMultiplier,
 		ProfitControlEnabled:        g.ProfitControlEnabled,

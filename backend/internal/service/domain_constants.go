@@ -618,6 +618,12 @@ const (
 	// SettingKeyRectifierSettings stores JSON config for rectifier settings (thinking signature + budget).
 	SettingKeyRectifierSettings = "rectifier_settings"
 
+	// SettingKeyClaudeOAuthInjectedPromptUsageOffsets stores JSON config with the
+	// calibrated token count of the system blocks injected on the Claude OAuth
+	// mimic path, per upstream model, plus the hash of the injected template the
+	// offsets were measured with. Used by groups with exclude_injected_prompt_usage.
+	SettingKeyClaudeOAuthInjectedPromptUsageOffsets = "claude_oauth_injected_prompt_usage_offsets"
+
 	// =========================
 	// Beta Policy Settings
 	// =========================

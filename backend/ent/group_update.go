@@ -1314,6 +1314,20 @@ func (_u *GroupUpdate) AddProfitSafetyBuffer(v float64) *GroupUpdate {
 	return _u
 }
 
+// SetExcludeInjectedPromptUsage sets the "exclude_injected_prompt_usage" field.
+func (_u *GroupUpdate) SetExcludeInjectedPromptUsage(v bool) *GroupUpdate {
+	_u.mutation.SetExcludeInjectedPromptUsage(v)
+	return _u
+}
+
+// SetNillableExcludeInjectedPromptUsage sets the "exclude_injected_prompt_usage" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableExcludeInjectedPromptUsage(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetExcludeInjectedPromptUsage(*v)
+	}
+	return _u
+}
+
 // AddAPIKeyIDs adds the "api_keys" edge to the APIKey entity by IDs.
 func (_u *GroupUpdate) AddAPIKeyIDs(ids ...int64) *GroupUpdate {
 	_u.mutation.AddAPIKeyIDs(ids...)
@@ -2039,6 +2053,9 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.AddedProfitSafetyBuffer(); ok {
 		_spec.AddField(group.FieldProfitSafetyBuffer, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.ExcludeInjectedPromptUsage(); ok {
+		_spec.SetField(group.FieldExcludeInjectedPromptUsage, field.TypeBool, value)
 	}
 	if _u.mutation.APIKeysCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -3631,6 +3648,20 @@ func (_u *GroupUpdateOne) AddProfitSafetyBuffer(v float64) *GroupUpdateOne {
 	return _u
 }
 
+// SetExcludeInjectedPromptUsage sets the "exclude_injected_prompt_usage" field.
+func (_u *GroupUpdateOne) SetExcludeInjectedPromptUsage(v bool) *GroupUpdateOne {
+	_u.mutation.SetExcludeInjectedPromptUsage(v)
+	return _u
+}
+
+// SetNillableExcludeInjectedPromptUsage sets the "exclude_injected_prompt_usage" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableExcludeInjectedPromptUsage(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetExcludeInjectedPromptUsage(*v)
+	}
+	return _u
+}
+
 // AddAPIKeyIDs adds the "api_keys" edge to the APIKey entity by IDs.
 func (_u *GroupUpdateOne) AddAPIKeyIDs(ids ...int64) *GroupUpdateOne {
 	_u.mutation.AddAPIKeyIDs(ids...)
@@ -4386,6 +4417,9 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.AddedProfitSafetyBuffer(); ok {
 		_spec.AddField(group.FieldProfitSafetyBuffer, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.ExcludeInjectedPromptUsage(); ok {
+		_spec.SetField(group.FieldExcludeInjectedPromptUsage, field.TypeBool, value)
 	}
 	if _u.mutation.APIKeysCleared() {
 		edge := &sqlgraph.EdgeSpec{

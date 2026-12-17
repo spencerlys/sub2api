@@ -178,6 +178,8 @@ type AdminGroup struct {
 	ForceOpenAIUltrafast bool `json:"force_openai_ultrafast"`
 	// StrictThinkingSignatures 是管理端网关策略：签名错误时含未知签名则原样返回上游 400。
 	StrictThinkingSignatures bool `json:"strict_thinking_signatures"`
+	// ExcludeInjectedPromptUsage 是管理端计费策略：从 usage 中扣除 Claude OAuth 伪装注入的提示词 token。
+	ExcludeInjectedPromptUsage bool `json:"exclude_injected_prompt_usage"`
 	// FreeOpenAIFast 是管理端计费策略，用户侧分组 DTO 无需暴露。
 	FreeOpenAIFast bool `json:"free_openai_fast"`
 	// OwnerPayoutMultiplier 号主分成倍率，仅管理员可见可设；所有者请求经 ForOwner 省略。

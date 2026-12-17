@@ -327,6 +327,13 @@ func (Group) Fields() []ent.Field {
 			SchemaType(map[string]string{dialect.Postgres: "decimal(10,4)"}).
 			Default(0).
 			Comment("安全缓冲，小数；与 margin 相加后从下游倍率中扣除，默认 0"),
+
+		// Injected prompt usage offset (migration 255): exclude the tokens of the
+		// system blocks injected on the Claude OAuth mimic path from client-visible
+		// and billed usage, using the calibrated per-model offsets setting.
+		field.Bool("exclude_injected_prompt_usage").
+			Default(false).
+			Comment("Subtract calibrated injected-prompt tokens from usage for Claude OAuth mimic requests in this group"),
 	}
 }
 

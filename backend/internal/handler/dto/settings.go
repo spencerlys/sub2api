@@ -516,6 +516,17 @@ type RectifierSettings struct {
 	SignatureRegistryTTLDays int `json:"signature_registry_ttl_days"`
 }
 
+// InjectedPromptUsageOffsetSettings is the admin view of the injected-prompt
+// usage offsets. TemplateHash is the stored hash the offsets were calibrated
+// with; CurrentTemplateHash is the hash of the template in use right now.
+// Offsets only apply while the two match.
+type InjectedPromptUsageOffsetSettings struct {
+	TemplateHash        string                                       `json:"template_hash"`
+	CurrentTemplateHash string                                       `json:"current_template_hash"`
+	TemplateHashMatches bool                                         `json:"template_hash_matches"`
+	Offsets             map[string]service.InjectedPromptUsageOffset `json:"offsets"`
+}
+
 // BetaPolicyRule Beta 策略规则 DTO
 type BetaPolicyRule struct {
 	BetaToken            string   `json:"beta_token"`
