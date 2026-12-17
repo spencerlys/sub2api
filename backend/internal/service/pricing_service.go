@@ -168,6 +168,27 @@ var (
 		CacheReadInputTokenCost: 0.2e-6,
 		LiteLLMProvider:         "anthropic", Mode: "chat", SupportsPromptCaching: true,
 	}
+	// Mythos 5 / 5.1 differ only in cache-read price ($1 vs $0.25 per MTok).
+	claudeMythos5FallbackPricing = &LiteLLMModelPricing{
+		InputCostPerToken: 10e-6, OutputCostPerToken: 50e-6,
+		CacheCreationInputTokenCost: 12.5e-6, CacheCreationInputTokenCostAbove1hr: 20e-6,
+		CacheReadInputTokenCost: 1e-6,
+		LiteLLMProvider:         "anthropic", Mode: "chat", SupportsPromptCaching: true,
+	}
+	claudeMythos51FallbackPricing = &LiteLLMModelPricing{
+		InputCostPerToken: 10e-6, OutputCostPerToken: 50e-6,
+		CacheCreationInputTokenCost: 12.5e-6, CacheCreationInputTokenCostAbove1hr: 20e-6,
+		CacheReadInputTokenCost: 0.25e-6, // 0.025x input (official)
+		LiteLLMProvider:         "anthropic", Mode: "chat", SupportsPromptCaching: true,
+	}
+	// Sonnet 5: $2/$10 is the standard price (the planned $3/$15 rise was
+	// cancelled); the full context window is billed at standard rates.
+	claudeSonnet5FallbackPricing = &LiteLLMModelPricing{
+		InputCostPerToken: 2e-6, OutputCostPerToken: 10e-6,
+		CacheCreationInputTokenCost: 2.5e-6, CacheCreationInputTokenCostAbove1hr: 4e-6,
+		CacheReadInputTokenCost: 0.2e-6,
+		LiteLLMProvider:         "anthropic", Mode: "chat", SupportsPromptCaching: true,
+	}
 	claudeOpus55FallbackPricing = &LiteLLMModelPricing{
 		InputCostPerToken: 4e-6, OutputCostPerToken: 20e-6,
 		CacheCreationInputTokenCost: 5e-6, CacheCreationInputTokenCostAbove1hr: 8e-6,
@@ -333,6 +354,8 @@ type PricingService struct {
 	// fallback/override 文件在最近一次成功重建时的内容指纹，定时器据此判断是否
 	// 需要从本地目录缓存重建叠加层。
 	customFilesHash string
+	// familyFallbackWarned 按"请求模型→命中条目"去重模型系列兜底的告警。
+	familyFallbackWarned sync.Map
 
 	// 停止信号
 	stopCh chan struct{}
@@ -1359,11 +1382,19 @@ func (s *PricingService) lookupIdentifiedModelPricingLocked(lookupCandidates []s
 	if baseName == "" {
 		return nil
 	}
-	for key, pricing := range s.pricingData {
-		keyBase := s.extractBaseName(strings.ToLower(key))
-		if keyBase == baseName {
-			return pricing
+	// 多个条目同基名时取字典序最小的键：map 遍历顺序随机，直接返回首个命中会让
+	// 同一请求在不同进程/时刻按不同条目计价。
+	bestKey := ""
+	for key := range s.pricingData {
+		if s.extractBaseName(strings.ToLower(key)) != baseName {
+			continue
 		}
+		if bestKey == "" || key < bestKey {
+			bestKey = key
+		}
+	}
+	if bestKey != "" {
+		return s.pricingData[bestKey]
 	}
 
 	return nil
@@ -1571,11 +1602,28 @@ func (s *PricingService) matchByModelFamily(model string) *LiteLLMModelPricing {
 		}
 		return claudeHaiku55FallbackPricing
 	}
+	for _, exact := range []struct {
+		key     string
+		is      func(string) bool
+		builtin *LiteLLMModelPricing
+	}{
+		{key: "claude-sonnet-5", is: claude.IsSonnet5, builtin: claudeSonnet5FallbackPricing},
+		{key: "claude-mythos-5", is: claude.IsMythos5, builtin: claudeMythos5FallbackPricing},
+		{key: "claude-mythos-5-1", is: claude.IsMythos51, builtin: claudeMythos51FallbackPricing},
+	} {
+		if exact.is(model) {
+			if pricing, ok := s.pricingData[exact.key]; ok {
+				return pricing
+			}
+			return exact.builtin
+		}
+	}
 	// modelFamily 定义一个模型系列的匹配和定价查找规则。
 	type modelFamily struct {
-		name    string   // 系列名称
-		match   []string // 用于将模型归类到此系列的模式（strings.Contains 匹配）
-		pricing []string // 用于在定价数据中查找价格的模式（nil 则复用 match；可包含低版本 fallback）
+		name    string               // 系列名称
+		match   []string             // 用于将模型归类到此系列的模式（strings.Contains 匹配）
+		pricing []string             // 用于在定价数据中查找价格的模式（nil 则复用 match；可包含低版本 fallback）
+		builtin *LiteLLMModelPricing // 定价数据中无匹配条目时的内置价（nil 表示无）
 	}
 
 	// 按特异性降序排列：高版本号在前，避免 "claude-opus-4"（opus-4 系列）
@@ -1590,6 +1638,7 @@ func (s *PricingService) matchByModelFamily(model string) *LiteLLMModelPricing {
 		{name: "opus-4.6", match: []string{"claude-opus-4-6", "claude-opus-4.6"}},
 		{name: "opus-4.5", match: []string{"claude-opus-4-5", "claude-opus-4.5"}},
 		{name: "opus-4", match: []string{"claude-opus-4", "claude-3-opus"}},
+		{name: "sonnet-5", match: []string{"claude-sonnet-5"}, builtin: claudeSonnet5FallbackPricing},
 		{name: "sonnet-4.5", match: []string{"claude-sonnet-4-5", "claude-sonnet-4.5"}},
 		{name: "sonnet-4", match: []string{"claude-sonnet-4", "claude-3-5-sonnet"}},
 		{name: "sonnet-3.5", match: []string{"claude-3-5-sonnet", "claude-3.5-sonnet"}},
@@ -1634,6 +1683,8 @@ func (s *PricingService) matchByModelFamily(model string) *LiteLLMModelPricing {
 			}
 		case strings.Contains(model, "sonnet"):
 			switch {
+			case strings.Contains(model, "sonnet-5") || strings.Contains(model, "sonnet5"):
+				fallbackName = "sonnet-5"
 			case strings.Contains(model, "4.5") || strings.Contains(model, "4-5"):
 				fallbackName = "sonnet-4.5"
 			case strings.Contains(model, "3-5") || strings.Contains(model, "3.5"):
@@ -1668,20 +1719,67 @@ func (s *PricingService) matchByModelFamily(model string) *LiteLLMModelPricing {
 	if lookups == nil {
 		lookups = matched.match
 	}
+	//
+	// 确定性：先取与查找模式完全同名的条目；否则在包含该模式的条目中按
+	// "去日期后基名等于模式 → 键更短 → 字典序" 选最接近的一条，并告警（这是按
+	// 系列猜价，不是精确识别）。不能直接返回 map 遍历的首个命中：Go map 顺序随机，
+	// 同一请求会在 sonnet-4 / sonnet-4-5 / sonnet-4-6 等不同价卡（含/不含长上下文
+	// 附加费）之间漂移。
 	for _, pattern := range lookups {
-		for key, pricing := range s.pricingData {
+		if pricing, ok := s.pricingData[pattern]; ok {
+			return pricing
+		}
+		bestKey, bestLower := "", ""
+		for key := range s.pricingData {
 			keyLower := strings.ToLower(key)
 			if matched.name == "opus-5" && claude.IsOpus55(keyLower) {
 				continue
 			}
-			if strings.Contains(keyLower, pattern) {
-				logger.LegacyPrintf("service.pricing", "[Pricing] Fuzzy matched %s -> %s", model, key)
-				return pricing
+			if !strings.Contains(keyLower, pattern) {
+				continue
+			}
+			if bestKey == "" || s.familyCandidateLess(keyLower, key, bestLower, bestKey, pattern) {
+				bestKey, bestLower = key, keyLower
 			}
 		}
+		if bestKey != "" {
+			s.warnFamilyFallback(model, bestKey)
+			return s.pricingData[bestKey]
+		}
+	}
+	if matched.builtin != nil {
+		s.warnFamilyFallback(model, "builtin:"+matched.name)
+		return matched.builtin
 	}
 
 	return nil
+}
+
+// familyCandidateLess 判断候选 a 是否比 b 更接近查找模式：去日期后基名等于模式者优先，
+// 其次键更短，最后按原始键字典序，保证结果与 map 遍历顺序无关。
+func (s *PricingService) familyCandidateLess(aLower, aKey, bLower, bKey, pattern string) bool {
+	aExact := s.extractBaseName(aLower) == pattern
+	bExact := s.extractBaseName(bLower) == pattern
+	if aExact != bExact {
+		return aExact
+	}
+	if len(aKey) != len(bKey) {
+		return len(aKey) < len(bKey)
+	}
+	return aKey < bKey
+}
+
+// warnFamilyFallback 对按系列猜价的命中打 WARN（每个 模型→条目 组合每进程一次）。
+func (s *PricingService) warnFamilyFallback(model, key string) {
+	if _, seen := s.familyFallbackWarned.LoadOrStore(model+"\x00"+key, struct{}{}); seen {
+		return
+	}
+	logger.L().Warn("pricing.model_family_fallback",
+		zap.String("component", "service.pricing"),
+		zap.String("model", model),
+		zap.String("matched_entry", key),
+		zap.String("hint", "no exact price entry for this model; add one to the pricing data"),
+	)
 }
 
 // matchOpenAIModel OpenAI 模型回退匹配策略

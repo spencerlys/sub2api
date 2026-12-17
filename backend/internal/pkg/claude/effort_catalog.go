@@ -67,6 +67,21 @@ func IsMythos52(model string) bool {
 	return normalizeEffortModelID(model) == "claude-mythos-5-2"
 }
 
+// IsSonnet5 identifies Sonnet 5 (not Sonnet 5.5) after provider/local suffix normalization.
+func IsSonnet5(model string) bool {
+	return normalizeEffortModelID(model) == "claude-sonnet-5"
+}
+
+// IsMythos5 identifies Mythos 5 (not 5.1 / 5.2) after provider/local suffix normalization.
+func IsMythos5(model string) bool {
+	return normalizeEffortModelID(model) == "claude-mythos-5"
+}
+
+// IsMythos51 identifies Mythos 5.1 after provider/local suffix normalization.
+func IsMythos51(model string) bool {
+	return normalizeEffortModelID(model) == "claude-mythos-5-1"
+}
+
 func normalizeEffortModelID(model string) string {
 	id := strings.ToLower(strings.TrimSpace(model))
 	id = strings.TrimPrefix(id, "models/")
