@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"maps"
 	"strings"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
 )
 
 // PricingSource 定价来源标识
@@ -70,7 +72,8 @@ type PricingInput struct {
 // 1. 获取基础定价（LiteLLM → Fallback）
 // 2. 如果指定了 GroupID，查找渠道定价并覆盖
 func (r *ModelPricingResolver) Resolve(ctx context.Context, input PricingInput) *ResolvedPricing {
-	longContextPricingEnabled := input.Group == nil || input.Group.LongContextPricingEnabled
+	longContextPricingEnabled := input.Group == nil || input.Group.LongContextPricingEnabled ||
+		modelHasMandatoryContextTierPricing(input.Model)
 	if groupPricing := matchGroupModelPricing(input.Group, input.Model); groupPricing != nil {
 		// Group token cards only override the first-tier / flat rates.
 		// Long-context ladders come from official presets, gated by the checkbox.
@@ -484,4 +487,13 @@ func (r *ModelPricingResolver) GetRequestTierPriceByContext(resolved *ResolvedPr
 		return *iv.PerRequestPrice
 	}
 	return 0
+}
+
+// modelHasMandatoryContextTierPricing reports whether the model's prompt-length
+// price tier is its normal official price rather than an optional premium, so
+// it applies regardless of the group's long_context_pricing_enabled switch.
+// Claude Haiku 5.5 is priced by prompt length: a prompt over 100,000 tokens
+// (input + cache writes + cache reads) pays 5x on every category.
+func modelHasMandatoryContextTierPricing(model string) bool {
+	return claude.IsHaiku55(model)
 }
