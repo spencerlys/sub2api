@@ -730,6 +730,19 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					selectCtx = maskedCtx
 				}
 			}
+			// Anthropic 已确认不存在的模型（平台级记录）：本地按 Anthropic 原样返回 404，不再拿任何账号去上游试。
+			// 每次选号前都检查：首个账号刚收到 404 并写入记录后，failover 不再换号重试。
+			if platform == service.PlatformAnthropic && !isPoolRequest && plainAnthropicGroupRequest(c, schedAPIKey) {
+				sendModel := schedReqModel
+				if schedChannelMapping.Mapped {
+					sendModel = schedChannelMapping.MappedModel
+				}
+				if upstreamModel, ok := h.gatewayService.AnthropicModelNotFoundForRequest(selectCtx, schedAPIKey.GroupID, schedReqModel, sendModel); ok {
+					reqLog.Info("gateway.anthropic_model_not_found_local", zap.String("upstream_model", upstreamModel))
+					h.respondAnthropicModelNotFound(c, upstreamModel, streamStarted)
+					return
+				}
+			}
 			selection, err := h.gatewayService.SelectAccountWithLoadAwareness(selectCtx, schedAPIKey.GroupID, sessionKey, schedReqModel, fs.FailedAccountIDs, parsedReq.MetadataUserID, subject.UserID)
 			// 首次选号无可用账号（多为并发/会话/RPM 等运行时占满）：在配置的时长内每 500ms
 			// 重新选号（仅本地调度，不发上游），流式请求照常收到等待 ping。永久原因不等待。
@@ -754,6 +767,14 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					return
 				}
 				if len(fs.FailedAccountIDs) == 0 {
+					// 每个候选账号都只因「上游说该模型不存在」的冷却被排除：这是 Anthropic 的 404，不是容量问题。
+					if platform == service.PlatformAnthropic && !isPoolRequest && errors.Is(err, service.ErrNoAvailableAccounts) && plainAnthropicGroupRequest(c, schedAPIKey) {
+						if upstreamModel, ok := h.gatewayService.AnthropicModelNotFoundOnAllCandidates(selectCtx, schedAPIKey.GroupID, schedReqModel); ok {
+							reqLog.Info("gateway.anthropic_model_not_found_all_candidates", zap.String("upstream_model", upstreamModel))
+							h.respondAnthropicModelNotFound(c, upstreamModel, streamStarted)
+							return
+						}
+					}
 					cls := classifyNoAccountErrorFromGin(c, h.gatewayService, currentAPIKey, reqModel, reqModel, platform)
 					if !cls.ModelNotFound {
 						markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
@@ -1423,10 +1444,22 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		if len(availableModels) > 0 || len(expanded) > len(source) || (group != nil && group.ModelAllowlistEnabled()) {
 			availableModels = expanded
 		}
+		// 不列出 Anthropic 已确认不存在的模型；过滤后为空时仍返回空列表，不回落到默认清单。
+		if len(availableModels) > 0 {
+			availableModels = h.gatewayService.FilterAnthropicNotFoundModels(c.Request.Context(), availableModels)
+			if len(availableModels) == 0 && (group == nil || !group.ModelAllowlistEnabled()) {
+				writeModelsList(c, platform, []string{})
+				return
+			}
+		}
 	}
 	if apiKey != nil && apiKey.Group != nil && apiKey.Group.ModelAllowlistEnabled() {
 		source := modelListingSource(platform, availableModels, defaultModelIDsForPlatform(platform))
-		writeAllowlistedModelsList(c, platform, apiKey.Group.ModelAllowlist.FilterForListing(source))
+		listed := apiKey.Group.ModelAllowlist.FilterForListing(source)
+		if platform == service.PlatformAnthropic {
+			listed = h.gatewayService.FilterAnthropicNotFoundModels(c.Request.Context(), listed)
+		}
+		writeAllowlistedModelsList(c, platform, listed)
 		return
 	}
 
@@ -1465,7 +1498,31 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		return
 	}
 
-	writeModelsListResponse(c, claude.DefaultModels)
+	writeModelsListResponse(c, h.filterAnthropicNotFoundDefaultModels(c, claude.DefaultModels))
+}
+
+// filterAnthropicNotFoundDefaultModels drops models Anthropic reported as not
+// existing from the built-in default listing.
+func (h *GatewayHandler) filterAnthropicNotFoundDefaultModels(c *gin.Context, models []claude.Model) []claude.Model {
+	ids := make([]string, 0, len(models))
+	for _, model := range models {
+		ids = append(ids, model.ID)
+	}
+	kept := h.gatewayService.FilterAnthropicNotFoundModels(c.Request.Context(), ids)
+	if len(kept) == len(ids) {
+		return models
+	}
+	keep := make(map[string]struct{}, len(kept))
+	for _, id := range kept {
+		keep[id] = struct{}{}
+	}
+	out := make([]claude.Model, 0, len(kept))
+	for _, model := range models {
+		if _, ok := keep[model.ID]; ok {
+			out = append(out, model)
+		}
+	}
+	return out
 }
 
 // CodexModels returns the effective group model list using the manifest shape
@@ -2578,6 +2635,15 @@ func (h *GatewayHandler) CountTokens(c *gin.Context) {
 	setOpsRequestContext(c, parsedReq.Model, parsedReq.Stream)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(parsedReq.Stream, false)))
 
+	// Anthropic 已确认不存在的模型：本地返回同样的 404，不发上游。
+	if plainAnthropicGroupRequest(c, apiKey) {
+		if upstreamModel, ok := h.gatewayService.AnthropicModelNotFoundForRequest(c.Request.Context(), apiKey.GroupID, parsedReq.Model, parsedReq.Model); ok {
+			reqLog.Info("gateway.count_tokens_anthropic_model_not_found_local", zap.String("upstream_model", upstreamModel))
+			h.respondAnthropicModelNotFound(c, upstreamModel, false)
+			return
+		}
+	}
+
 	// 获取订阅信息（可能为nil）
 	subscription, _ := middleware2.GetSubscriptionFromContext(c)
 
@@ -2610,6 +2676,12 @@ func (h *GatewayHandler) CountTokens(c *gin.Context) {
 		account, err = h.gatewayService.SelectAccountForModelWithExclusions(c.Request.Context(), apiKey.GroupID, sessionHash, parsedReq.Model, excludedAccountIDs)
 		if err != nil {
 			reqLog.Warn("gateway.count_tokens_select_account_failed", zap.Error(err))
+			if excludedAccountIDs == nil && errors.Is(err, service.ErrNoAvailableAccounts) && plainAnthropicGroupRequest(c, apiKey) {
+				if upstreamModel, ok := h.gatewayService.AnthropicModelNotFoundOnAllCandidates(c.Request.Context(), apiKey.GroupID, parsedReq.Model); ok {
+					h.respondAnthropicModelNotFound(c, upstreamModel, false)
+					return
+				}
+			}
 			cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, parsedReq.Model, parsedReq.Model, service.PlatformAnthropic)
 			if !cls.ModelNotFound {
 				markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
