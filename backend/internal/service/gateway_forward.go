@@ -440,6 +440,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	lastWireBody := body
 	retryStart := time.Now()
 	retriedRotatedToken := false
+	strictSignatureReject := false
 	for attempt := 1; attempt <= maxRetryAttempts; attempt++ {
 		// 构建上游请求（每次重试需要重新构建，因为请求体需要重新读取）
 		upstreamCtx, releaseUpstreamCtx := detachStreamUpstreamContext(ctx, reqStream)
@@ -479,6 +480,26 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 				_ = resp.Body.Close()
 
 				if s.shouldRectifySignatureError(ctx, account, respBody, reqModel) {
+					// strict 分组：请求里带了本网关没签发过的 signature 时不整流，原样返回上游 400
+					// （与官方 API 行为一致）。发往上游的请求不做任何改变。
+					if decision := s.strictThinkingSignatureDecision(ctx, account, reqModel, lastWireBody); !decision.Rectify {
+						logger.LegacyPrintf("service.gateway", "Account %d: thinking signature error with %d/%d unknown signature(s) in strict group, returning upstream 400 without rectifying", account.ID, decision.Unknown, decision.Checked)
+						appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+							ProxyID:            opsUpstreamProxyID(account),
+							ProxyName:          opsUpstreamProxyName(account),
+							Platform:           account.Platform,
+							AccountID:          account.ID,
+							AccountName:        account.Name,
+							UpstreamStatusCode: resp.StatusCode,
+							UpstreamRequestID:  resp.Header.Get("x-request-id"),
+							UpstreamURL:        safeUpstreamURL(upstreamReq.URL.String()),
+							Kind:               "signature_strict_reject",
+							Message:            extractUpstreamErrorMessage(respBody),
+						})
+						resp.Body = io.NopCloser(bytes.NewReader(respBody))
+						strictSignatureReject = true
+						break
+					}
 					appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 						ProxyID:            opsUpstreamProxyID(account),
 						ProxyName:          opsUpstreamProxyName(account),
@@ -740,6 +761,11 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		return nil, errors.New("upstream request failed: empty response")
 	}
 	defer func() { _ = resp.Body.Close() }()
+
+	// strict 签名拒绝：跳过重试耗尽/failover/FailoverOn400 分支，直接把上游 400 原样交给客户端。
+	if strictSignatureReject {
+		return s.handleErrorResponse(ctx, resp, c, account, reqModel)
+	}
 
 	// 处理重试耗尽的情况
 	if resp.StatusCode >= 400 && s.shouldRetryUpstreamError(account, resp.StatusCode) {
