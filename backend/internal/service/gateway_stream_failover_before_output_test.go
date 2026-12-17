@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -165,3 +166,24 @@ func TestHandleStreamingResponse_IdleTimeoutAfterOutput_SendsErrorFrame(t *testi
 	require.Contains(t, rec.Body.String(), "stream_timeout")
 }
 
+// B3: when the stream code writes its own terminal error frame it records the
+// ops stream error and marks the response committed, so the handler does not
+// append a second generic error frame.
+func TestHandleStreamingResponse_InStreamErrorFrameMarksCommitted(t *testing.T) {
+	svc := newMinimalGatewayService()
+	c, rec := newStreamFailoverTestContext(t, false)
+	resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: &streamReadCloser{
+		payload: []byte("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":5}}}\n\n"),
+		err:     io.ErrUnexpectedEOF,
+	}}
+
+	_, err := svc.handleStreamingResponse(context.Background(), resp, c, &Account{ID: 1}, time.Now(), "model", "model", false)
+
+	require.ErrorContains(t, err, "stream read error")
+	require.True(t, IsResponseCommitted(c))
+	streamErr, ok := GetOpsStreamError(c)
+	require.True(t, ok)
+	require.Equal(t, "stream_read_error", streamErr.ErrType)
+	require.Equal(t, http.StatusBadGateway, streamErr.IntendedStatus)
+	require.Equal(t, 1, strings.Count(rec.Body.String(), "event: error"))
+}

@@ -2413,6 +2413,11 @@ func gatewayForwardErrorAlreadyCommunicated(c *gin.Context, writerSizeBeforeForw
 	if c.Writer.Size() == writerSizeBeforeForward {
 		return false
 	}
+	// The stream code already wrote its terminal in-stream error frame (and
+	// recorded it for ops) before returning: do not append a second one.
+	if service.IsResponseCommitted(c) {
+		return true
+	}
 
 	contentType := strings.ToLower(strings.TrimSpace(c.Writer.Header().Get("Content-Type")))
 	if contentType == "" {

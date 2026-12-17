@@ -922,8 +922,12 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			// json.Marshal 不可能在已知 string-only 输入上失败，保守 fallback
 			body = []byte(fmt.Sprintf(`{"type":"error","error":{"type":%q,"message":%q}}`, reason, message))
 		}
+		// 先记录流内错误（运维按 200 流上的失败补记），再写帧；写完标记响应已提交，
+		// handler 据此不再补写第二个通用错误帧、也不再重复记一次 502。
+		MarkOpsStreamError(c, reason, message, http.StatusBadGateway)
 		_, _ = fmt.Fprintf(w, "event: error\ndata: %s\n\n", body)
 		flusher.Flush()
+		MarkResponseCommitted(c)
 	}
 
 	needModelReplace := originalModel != mappedModel
