@@ -210,3 +210,38 @@ func TestTLSProfileLogName(t *testing.T) {
 	require.Equal(t, "Built-in Default (Node.js 24.x)", TLSProfileLogName(productionBuiltin()))
 	require.Equal(t, "Built-in Claude Code 2.1.337", TLSProfileLogName(tlsfingerprint.ClaudeCodeProfile()))
 }
+
+// Random mode must keep each account on one profile, and adding a profile may only
+// move the accounts that now prefer the new one (rendezvous hashing), not reshuffle
+// the fleet the way a modulo bucket does.
+func TestStableAccountProfileIndex_AddingProfileMovesFewAccounts(t *testing.T) {
+	mk := func(ids ...int64) []*model.TLSFingerprintProfile {
+		out := make([]*model.TLSFingerprintProfile, 0, len(ids))
+		for _, id := range ids {
+			out = append(out, &model.TLSFingerprintProfile{ID: id})
+		}
+		return out
+	}
+	four := mk(1, 2, 3, 4)
+	five := mk(1, 2, 3, 4, 5)
+	reversed := mk(4, 3, 2, 1)
+
+	const accounts = 4000
+	moved, toNew := 0, 0
+	used := map[int64]int{}
+	for id := int64(1); id <= accounts; id++ {
+		before := four[stableAccountProfileIndex(id, four)].ID
+		require.Equal(t, before, reversed[stableAccountProfileIndex(id, reversed)].ID, "order of the profile list must not matter")
+		used[before]++
+		after := five[stableAccountProfileIndex(id, five)].ID
+		if after != before {
+			moved++
+			if after == 5 {
+				toNew++
+			}
+		}
+	}
+	require.Len(t, used, 4, "accounts spread over every profile")
+	require.Equal(t, moved, toNew, "accounts only move to the new profile")
+	require.InDelta(t, accounts/5, moved, accounts/20, "about 1/n of accounts move")
+}

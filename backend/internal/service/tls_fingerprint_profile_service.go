@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"net/http"
-	"sort"
 	"sync"
 	"time"
 
@@ -167,8 +166,8 @@ func (s *TLSFingerprintProfileService) GetProfileByID(id int64) *tlsfingerprint.
 
 // getRandomProfile 为账号"随机"分配一个 Profile（profile_id = -1）。
 //
-// 分配按账号 ID 确定性地散列到按 ID 排序的模板列表上：同一账号在模板集合不变时
-// 始终得到同一个 Profile，不同账号之间分散。此前每次调用都 rand.IntN，
+// 分配按账号 ID 对模板做 rendezvous 散列：同一账号在模板集合不变时始终得到同一个
+// Profile，不同账号之间分散；增删一个模板只会移动约 1/n 的账号。此前每次调用都 rand.IntN，
 // 导致同一账号的相邻请求（以及同一请求的 count_tokens / 用量查询）呈现不同的
 // ClientHello，并为每个模板各建一个连接池——单账号多指纹本身就是异常信号。
 func (s *TLSFingerprintProfileService) getRandomProfile(accountID int64) *tlsfingerprint.Profile {
@@ -179,7 +178,7 @@ func (s *TLSFingerprintProfileService) getRandomProfile(accountID int64) *tlsfin
 		return nil
 	}
 
-	// 收集所有 profile，按 ID 排序保证与 map 迭代顺序无关
+	// 收集所有 profile；rendezvous 打分只看 ID，与 map 迭代顺序无关
 	profiles := make([]*model.TLSFingerprintProfile, 0, len(s.localCache))
 	for _, p := range s.localCache {
 		if p != nil {
@@ -189,22 +188,31 @@ func (s *TLSFingerprintProfileService) getRandomProfile(accountID int64) *tlsfin
 	if len(profiles) == 0 {
 		return nil
 	}
-	sort.Slice(profiles, func(i, j int) bool { return profiles[i].ID < profiles[j].ID })
-
-	return profiles[stableAccountBucket(accountID, len(profiles))].ToTLSProfile()
+	return profiles[stableAccountProfileIndex(accountID, profiles)].ToTLSProfile()
 }
 
-// stableAccountBucket maps an account ID onto [0, n) with a fixed mixing function
-// (splitmix64 finaliser), so the choice survives restarts and differs across accounts.
-func stableAccountBucket(accountID int64, n int) int {
-	if n <= 1 {
-		return 0
+// stableAccountProfileIndex picks one profile per account by rendezvous hashing:
+// each profile scores mix(accountID, profileID) and the highest score wins. The
+// choice survives restarts and differs across accounts, and adding or removing a
+// profile only moves the accounts that scored highest on that profile (about 1/n),
+// instead of re-shuffling the whole fleet as a modulo bucket would.
+func stableAccountProfileIndex(accountID int64, profiles []*model.TLSFingerprintProfile) int {
+	best, bestScore := 0, uint64(0)
+	for i, p := range profiles {
+		score := splitmix64(splitmix64(uint64(accountID)) ^ uint64(p.ID))
+		if i == 0 || score > bestScore || (score == bestScore && p.ID < profiles[best].ID) {
+			best, bestScore = i, score
+		}
 	}
-	x := uint64(accountID) + 0x9e3779b97f4a7c15
+	return best
+}
+
+// splitmix64 is the splitmix64 finaliser, a fixed 64-bit mixing function.
+func splitmix64(x uint64) uint64 {
+	x += 0x9e3779b97f4a7c15
 	x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9
 	x = (x ^ (x >> 27)) * 0x94d049bb133111eb
-	x ^= x >> 31
-	return int(x % uint64(n))
+	return x ^ (x >> 31)
 }
 
 // ResolveTLSProfile 根据 Account 的配置解析出运行时 TLS Profile
