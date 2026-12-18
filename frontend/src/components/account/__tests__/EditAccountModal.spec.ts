@@ -2359,3 +2359,29 @@ describe('EditAccountModal ollama_cloud regressions', () => {
     wrapper.unmount()
   })
 })
+
+describe('EditAccountModal inline proxy', () => {
+  beforeEach(() => {
+    authIsSimpleMode.value = true
+    updateAccountMock.mockReset()
+  })
+
+  it('offers inline proxy creation, the change-risk note, and excludes the account from its shared count', () => {
+    const wrapper = mountModal({ ...buildAccount(), proxy_id: 3 })
+    const selector = wrapper.getComponent({ name: 'ProxySelector' })
+    expect(selector.props('allowCreate')).toBe(true)
+    expect(selector.props('warnShared')).toBe(true)
+    expect(selector.props('currentAccountProxyId')).toBe(3)
+    expect(wrapper.get('[data-test="proxy-change-risk-note"]').text()).toBe('admin.proxies.quickCreate.editRiskNote')
+  })
+
+  it('blocks saving while an inline proxy is untested', async () => {
+    const wrapper = mountModal()
+    wrapper.getComponent({ name: 'ProxySelector' }).vm.$emit('pending-change', true)
+    await flushPromises()
+    expect(wrapper.get('button[form="edit-account-form"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock).not.toHaveBeenCalled()
+  })
+})

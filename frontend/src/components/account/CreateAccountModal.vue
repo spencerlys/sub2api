@@ -3421,7 +3421,16 @@
           <label class="input-label mb-0">{{ t('admin.accounts.proxy') }}</label>
           <ProxyAdBanner />
         </div>
-        <ProxySelector v-model="form.proxy_id" :proxies="proxies" />
+        <ProxySelector
+          v-model="form.proxy_id"
+          :proxies="proxyOptions"
+          allow-create
+          warn-shared
+          @proxy-created="inlineProxy.trackCreated"
+          @proxy-added="inlineProxy.trackAdded"
+          @proxy-deleted="inlineProxy.trackDeleted"
+          @pending-change="inlineProxy.setPending"
+        />
       </div>
 
       <UpstreamRequestIdHeaderField
@@ -4036,14 +4045,21 @@
     </div>
 
     <template #footer>
-      <div v-if="step === 1" class="flex justify-end gap-3">
+      <div v-if="step === 1" class="flex flex-wrap items-center justify-end gap-3">
+        <p
+          v-if="inlineProxy.pending"
+          class="mr-auto text-xs text-amber-700 dark:text-amber-400"
+          data-test="inline-proxy-pending-reason"
+        >
+          {{ t('admin.proxies.quickCreate.pendingBlocksSubmit') }}
+        </p>
         <button @click="handleClose" type="button" class="btn btn-secondary">
           {{ t('common.cancel') }}
         </button>
         <button
           type="submit"
           form="create-account-form"
-          :disabled="submitting"
+          :disabled="submitting || inlineProxy.pending"
           class="btn btn-primary"
           data-tour="account-form-submit"
         >
@@ -4345,6 +4361,18 @@
     @confirm="handleMixedChannelConfirm"
     @cancel="handleMixedChannelCancel"
   />
+
+  <!-- Unused inline proxy cleanup -->
+  <ConfirmDialog
+    :show="inlineProxy.showCleanupPrompt"
+    :title="t('admin.proxies.quickCreate.cleanupTitle')"
+    :message="t('admin.proxies.quickCreate.cleanupMessage', inlineProxy.unusedIds.length)"
+    :confirm-text="t('admin.proxies.quickCreate.cleanupDelete')"
+    :cancel-text="t('admin.proxies.quickCreate.cleanupKeep')"
+    :danger="true"
+    @confirm="inlineProxy.confirmDelete"
+    @cancel="inlineProxy.keep"
+  />
 </template>
 
 <script setup lang="ts">
@@ -4365,6 +4393,7 @@ import { adminAPI } from '@/api/admin'
 import { SCHEDULING_THRESHOLD_PLATFORMS } from '@/api/admin/settings'
 import { useQuotaNotifyState } from '@/composables/useQuotaNotifyState'
 import { useIsOwner } from '@/components/account/ownerAccess'
+import { useInlineProxySession } from '@/composables/useInlineProxySession'
 import {
   useAccountOAuth,
   type AddMethod,
@@ -4629,9 +4658,26 @@ const props = defineProps<Props>()
 const emit = defineEmits<{
   close: []
   created: []
+  'proxy-added': [proxy: Proxy]
+  'proxy-deleted': [id: number]
 }>()
 
 const appStore = useAppStore()
+
+// Proxies created inline from this form (ProxySelector allowCreate).
+const inlineProxy = reactive(useInlineProxySession({
+  onAdded: (proxy) => emit('proxy-added', proxy),
+  onDeleted: (id) => emit('proxy-deleted', id),
+  onDeleteFailed: () => appStore.showError(t('admin.proxies.quickCreate.cleanupFailed'))
+}))
+const proxyOptions = computed(() => inlineProxy.mergeProxies(props.proxies))
+
+// Every successful create goes through here so an inline proxy the new account
+// uses is not offered for deletion when the dialog closes.
+const emitCreated = () => {
+  inlineProxy.markUsed(form.proxy_id)
+  emit('created')
+}
 
 const hideAccountLongContextBilling = computed(() => {
   return allSelectedGroupsEnableLongContextPricing(form.group_ids, props.groups)
@@ -5618,6 +5664,7 @@ watch(
       }
     } else {
       resetForm()
+      inlineProxy.reset()
     }
   }
 )
@@ -6116,7 +6163,7 @@ const submitCreateAccount = async (payload: CreateAccountRequest) => {
       }
     }
     appStore.showSuccess(t('admin.accounts.accountCreated'))
-    emit('created')
+    emitCreated()
     handleClose()
   } catch (error: any) {
     if (error.response?.status === 409 && error.response?.data?.error === 'mixed_channel_warning' && needsMixedChannelCheck(form.platform)) {
@@ -6255,9 +6302,11 @@ const resetForm = () => {
 }
 
 const handleClose = () => {
-  antigravityMixedChannelConfirmed.value = false
-  clearMixedChannelDialog()
-  emit('close')
+  inlineProxy.requestClose(() => {
+    antigravityMixedChannelConfirmed.value = false
+    clearMixedChannelDialog()
+    emit('close')
+  })
 }
 
 const buildOpenAIExtra = (base?: Record<string, unknown>): Record<string, unknown> | undefined => {
@@ -6475,6 +6524,12 @@ const handleVertexServiceAccountDrop = async (event: DragEvent) => {
 }
 
 const handleSubmit = async () => {
+  // An inline proxy that has not passed its test must not reach the OAuth step
+  // or the created account (Enter in a field submits even with the button disabled).
+  if (inlineProxy.pending) {
+    appStore.showError(t('admin.proxies.quickCreate.pendingBlocksSubmit'))
+    return
+  }
   // For OAuth-based type, handle OAuth flow (goes to step 2)
   if (isOAuthFlow.value) {
     if (!isGrokSSOInputMethod.value && !form.name.trim()) {
@@ -6997,12 +7052,12 @@ const handleGrokValidateRT = async (refreshTokenInput: string) => {
           ? t('admin.accounts.oauth.batchSuccess', { count: successCount })
           : t('admin.accounts.accountCreated')
       )
-      emit('created')
+      emitCreated()
       handleClose()
     } else if (successCount > 0) {
       appStore.showWarning(t('admin.accounts.oauth.batchPartialSuccess', { success: successCount, failed: failedCount }))
       grokOAuth.error.value = errors.join('\n')
-      emit('created')
+      emitCreated()
     } else {
       grokOAuth.error.value = errors.join('\n')
       appStore.showError(t('admin.accounts.oauth.batchFailed'))
@@ -7060,7 +7115,7 @@ const handleGrokImportSSO = async (ssoInput: string) => {
           ? t('admin.accounts.oauth.batchSuccess', { count: successCount })
           : t('admin.accounts.accountCreated')
       )
-      emit('created')
+      emitCreated()
       handleClose()
     } else if (successCount > 0 && failedCount > 0) {
       // Same as OpenAI/Grok RT: keep input, show failures, refresh list.
@@ -7070,7 +7125,7 @@ const handleGrokImportSSO = async (ssoInput: string) => {
       grokOAuth.error.value = (result.failed || [])
         .map((item) => `#${item.index}: ${item.error || 'Unknown error'}`)
         .join('\n')
-      emit('created')
+      emitCreated()
     } else {
       grokOAuth.error.value = (result.failed || [])
         .map((item) => `#${item.index}: ${item.error || 'Unknown error'}`)
@@ -7175,7 +7230,7 @@ const handleGrokAuthorizePassword = async (emailPasswordInput: string) => {
           ? t('admin.accounts.oauth.batchSuccess', { count: successCount })
           : t('admin.accounts.accountCreated')
       )
-      emit('created')
+      emitCreated()
       handleClose()
     } else if (successCount > 0) {
       appStore.showWarning(
@@ -7185,7 +7240,7 @@ const handleGrokAuthorizePassword = async (emailPasswordInput: string) => {
         })
       )
       grokOAuth.error.value = errors.join('\n')
-      emit('created')
+      emitCreated()
     } else {
       grokOAuth.error.value = errors.join('\n')
       appStore.showError(t('admin.accounts.oauth.batchFailed'))
@@ -7266,7 +7321,7 @@ const handleOpenAIExchange = async (authCode: string) => {
       appStore.showSuccess(t('admin.accounts.accountCreated'))
     }
 
-    emit('created')
+    emitCreated()
     handleClose()
   } catch (error: any) {
     oauthClient.error.value = error.response?.data?.detail || t('admin.accounts.oauth.authFailed')
@@ -7385,7 +7440,7 @@ const handleOpenAIImportCodexSession = async (content: string) => {
 
     if (successCount > 0 && result.failed === 0) {
       appStore.showSuccess(t('admin.accounts.oauth.openai.codexSessionImportSuccess', params))
-      emit('created')
+      emitCreated()
       handleClose()
       return
     }
@@ -7401,7 +7456,7 @@ const handleOpenAIImportCodexSession = async (content: string) => {
 
     if (successCount > 0) {
       appStore.showWarning(t('admin.accounts.oauth.openai.codexSessionImportPartial', params))
-      emit('created')
+      emitCreated()
       return
     }
 
@@ -7453,7 +7508,7 @@ const handleOpenAIImportCodexPAT = async (accessToken: string) => {
     })
 
     appStore.showSuccess(t('admin.accounts.accountCreated'))
-    emit('created')
+    emitCreated()
     handleClose()
   } catch (error: any) {
     oauthClient.error.value =
@@ -7571,14 +7626,14 @@ const handleOpenAIBatchRT = async (refreshTokenInput: string, clientId?: string)
           ? t('admin.accounts.oauth.batchSuccess', { count: successCount })
           : t('admin.accounts.accountCreated')
       )
-      emit('created')
+      emitCreated()
       handleClose()
     } else if (successCount > 0 && failedCount > 0) {
       appStore.showWarning(
         t('admin.accounts.oauth.batchPartialSuccess', { success: successCount, failed: failedCount })
       )
       oauthClient.error.value = errors.join('\n')
-      emit('created')
+      emitCreated()
     } else {
       oauthClient.error.value = errors.join('\n')
       appStore.showError(t('admin.accounts.oauth.batchFailed'))
@@ -7684,14 +7739,14 @@ const handleAntigravityValidateRT = async (refreshTokenInput: string) => {
           ? t('admin.accounts.oauth.batchSuccess', { count: successCount })
           : t('admin.accounts.accountCreated')
       )
-      emit('created')
+      emitCreated()
       handleClose()
     } else if (successCount > 0 && failedCount > 0) {
       appStore.showWarning(
         t('admin.accounts.oauth.batchPartialSuccess', { success: successCount, failed: failedCount })
       )
       antigravityOAuth.error.value = errors.join('\n')
-      emit('created')
+      emitCreated()
     } else {
       antigravityOAuth.error.value = errors.join('\n')
       appStore.showError(t('admin.accounts.oauth.batchFailed'))
@@ -7993,10 +8048,10 @@ const handleCookieAuth = async (sessionKey: string) => {
     if (successCount > 0) {
       appStore.showSuccess(t('admin.accounts.oauth.successCreated', { count: successCount }))
       if (failedCount === 0) {
-        emit('created')
+        emitCreated()
         handleClose()
       } else {
-        emit('created')
+        emitCreated()
       }
     }
 

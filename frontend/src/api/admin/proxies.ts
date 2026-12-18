@@ -89,10 +89,20 @@ export async function getById(id: number): Promise<Proxy> {
 /**
  * Create new proxy
  * @param proxyData - Proxy data
+ * @param options.idempotencyKey - Optional Idempotency-Key; repeating a request
+ *   with the same key and payload replays the first result instead of creating a
+ *   second proxy.
  * @returns Created proxy
  */
-export async function create(proxyData: CreateProxyRequest): Promise<Proxy> {
-  const { data } = await apiClient.post<Proxy>('/admin/proxies', proxyData)
+export async function create(
+  proxyData: CreateProxyRequest,
+  options?: { idempotencyKey?: string }
+): Promise<Proxy> {
+  const { data } = await apiClient.post<Proxy>(
+    '/admin/proxies',
+    proxyData,
+    options?.idempotencyKey ? { headers: { 'Idempotency-Key': options.idempotencyKey } } : undefined
+  )
   return data
 }
 

@@ -473,8 +473,8 @@
       </template>
       <template #pagination><Pagination v-if="pagination.total > 0" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" /></template>
     </TablePageLayout>
-    <CreateAccountModal :show="showCreate" :proxies="proxies" :groups="groups" @close="showCreate = false" @created="handleAccountCreated" />
-    <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :groups="groups" @close="showEdit = false" @updated="handleAccountUpdated" />
+    <CreateAccountModal :show="showCreate" :proxies="proxies" :groups="groups" @close="showCreate = false" @created="handleAccountCreated" @proxy-added="handleInlineProxyAdded" @proxy-deleted="handleInlineProxyDeleted" />
+    <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :groups="groups" @close="showEdit = false" @updated="handleAccountUpdated" @proxy-added="handleInlineProxyAdded" @proxy-deleted="handleInlineProxyDeleted" />
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" />
     <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
@@ -654,6 +654,14 @@ const loadProxies = async (): Promise<void> => {
   } catch (error: unknown) {
     console.error('Failed to load proxies:', error)
   }
+}
+// A proxy created inline from an account form is patched into the cached list
+// instead of refetching every proxy.
+const handleInlineProxyAdded = (proxy: AccountProxy) => {
+  proxies.value = [proxy, ...proxies.value.filter((p: AccountProxy) => p.id !== proxy.id)]
+}
+const handleInlineProxyDeleted = (id: number) => {
+  proxies.value = proxies.value.filter((p: AccountProxy) => p.id !== id)
 }
 watch([showCreate, showEdit, showBulkEdit], (open: boolean[], wasOpen: boolean[] | undefined) => {
   if (open.some((isOpen: boolean, i: number) => isOpen && !wasOpen?.[i])) void loadProxies()

@@ -165,8 +165,42 @@
             {{ t('common.noOptionsFound') }}
           </div>
         </div>
+
+        <!-- Inline create (account forms only) -->
+        <div v-if="allowCreate" class="select-footer">
+          <button
+            type="button"
+            class="select-create-option"
+            data-test="proxy-create-new"
+            @click.stop="openQuickCreate"
+          >
+            <Icon name="plus" size="sm" />
+            <span>{{ t('admin.proxies.quickCreate.newProxy') }}</span>
+          </button>
+        </div>
       </div>
     </Transition>
+
+    <!-- Shared exit IP warning: one proxy per account -->
+    <p
+      v-if="sharedAccountCount > 0"
+      class="mt-2 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400"
+      role="status"
+      data-test="proxy-shared-warning"
+    >
+      <Icon name="exclamationTriangle" size="sm" class="mt-px flex-shrink-0" />
+      <span>{{ t('admin.proxies.quickCreate.sharedWarning', sharedAccountCount) }}</span>
+    </p>
+
+    <ProxyQuickCreate
+      v-if="allowCreate && quickCreateOpen"
+      :key="quickCreateKey"
+      @created="onQuickCreated"
+      @ready="onQuickReady"
+      @deleted="onQuickDeleted"
+      @status="onQuickStatus"
+      @close="closeQuickCreate"
+    />
   </div>
 </template>
 
@@ -175,6 +209,10 @@ import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import Icon from '@/components/icons/Icon.vue'
+import ProxyQuickCreate, {
+  type QuickCreateStatus,
+  type QuickCreateTestResult
+} from '@/components/common/ProxyQuickCreate.vue'
 import type { Proxy } from '@/types'
 
 const { t } = useI18n()
@@ -193,14 +231,34 @@ interface Props {
   modelValue: number | null
   proxies: Proxy[]
   disabled?: boolean
+  /** Offer "+ New proxy" in the dropdown, which opens an inline create panel. */
+  allowCreate?: boolean
+  /** Warn when the selected proxy is already bound to other accounts. */
+  warnShared?: boolean
+  /**
+   * Proxy the edited account is already bound to: its account_count includes
+   * that account itself, so it is subtracted before warning.
+   */
+  currentAccountProxyId?: number | null
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  disabled: false
+  disabled: false,
+  allowCreate: false,
+  warnShared: false,
+  currentAccountProxyId: null
 })
 
 const emit = defineEmits<{
   'update:modelValue': [value: number | null]
+  /** A proxy was created inline (exists server-side, possibly not yet tested). */
+  'proxy-created': [proxy: Proxy]
+  /** An inline proxy passed its test; the parent should add it to `proxies`. */
+  'proxy-added': [proxy: Proxy]
+  /** An inline proxy was deleted from the panel. */
+  'proxy-deleted': [id: number]
+  /** True while an inline create panel is open and its proxy has not passed the test. */
+  'pending-change': [pending: boolean]
 }>()
 
 const isOpen = ref(false)
@@ -290,6 +348,57 @@ const handleBatchTest = async () => {
   batchTesting.value = false
 }
 
+// Shared-proxy warning: other accounts already behind the selected exit IP.
+const sharedAccountCount = computed(() => {
+  if (!props.warnShared || !selectedProxy.value) return 0
+  const count = selectedProxy.value.account_count ?? 0
+  const self = props.currentAccountProxyId != null && selectedProxy.value.id === props.currentAccountProxyId ? 1 : 0
+  return Math.max(0, count - self)
+})
+
+// Inline proxy creation
+const quickCreateOpen = ref(false)
+const quickCreateKey = ref(0)
+const quickCreatePassed = ref(false)
+const quickCreatePending = computed(() => quickCreateOpen.value && !quickCreatePassed.value)
+
+watch(quickCreatePending, (pending) => emit('pending-change', pending))
+
+const openQuickCreate = () => {
+  isOpen.value = false
+  searchQuery.value = ''
+  if (!quickCreateOpen.value) {
+    quickCreatePassed.value = false
+    quickCreateKey.value++
+    quickCreateOpen.value = true
+  }
+}
+
+const closeQuickCreate = () => {
+  quickCreateOpen.value = false
+}
+
+const onQuickStatus = (status: QuickCreateStatus) => {
+  quickCreatePassed.value = status === 'passed'
+}
+
+const onQuickCreated = (proxy: Proxy) => {
+  emit('proxy-created', proxy)
+}
+
+const onQuickReady = (proxy: Proxy, result: QuickCreateTestResult) => {
+  const added: Proxy = { ...proxy, account_count: proxy.account_count ?? 0 }
+  testResults[added.id] = result
+  emit('proxy-added', added)
+  emit('update:modelValue', added.id)
+}
+
+const onQuickDeleted = (id: number) => {
+  delete testResults[id]
+  if (props.modelValue === id) emit('update:modelValue', null)
+  emit('proxy-deleted', id)
+}
+
 const handleClickOutside = (event: MouseEvent) => {
   if (containerRef.value && !containerRef.value.contains(event.target as Node)) {
     isOpen.value = false
@@ -310,6 +419,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  if (quickCreatePending.value) emit('pending-change', false)
   document.removeEventListener('click', handleClickOutside)
   document.removeEventListener('keydown', handleEscape)
 })
@@ -412,6 +522,16 @@ onUnmounted(() => {
   @apply text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400;
   @apply hover:bg-emerald-50 dark:hover:bg-emerald-900/20;
   @apply transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.select-footer {
+  @apply border-t border-gray-100 p-1 dark:border-dark-700;
+}
+
+.select-create-option {
+  @apply flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium;
+  @apply text-primary-600 hover:bg-primary-50 dark:text-primary-400 dark:hover:bg-primary-900/20;
+  @apply focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40;
 }
 
 /* Dropdown animation */

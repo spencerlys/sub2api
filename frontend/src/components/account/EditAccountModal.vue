@@ -1951,7 +1951,20 @@
           <label class="input-label mb-0">{{ t('admin.accounts.proxy') }}</label>
           <ProxyAdBanner />
         </div>
-        <ProxySelector v-model="form.proxy_id" :proxies="proxies" />
+        <p class="input-hint mb-2 mt-0" data-test="proxy-change-risk-note">
+          {{ t('admin.proxies.quickCreate.editRiskNote') }}
+        </p>
+        <ProxySelector
+          v-model="form.proxy_id"
+          :proxies="proxyOptions"
+          allow-create
+          warn-shared
+          :current-account-proxy-id="account.proxy_id ?? null"
+          @proxy-created="inlineProxy.trackCreated"
+          @proxy-added="inlineProxy.trackAdded"
+          @proxy-deleted="inlineProxy.trackDeleted"
+          @pending-change="inlineProxy.setPending"
+        />
       </div>
 
       <UpstreamRequestIdHeaderField
@@ -3405,14 +3418,21 @@
     </form>
 
     <template #footer>
-      <div v-if="account" class="flex justify-end gap-3">
+      <div v-if="account" class="flex flex-wrap items-center justify-end gap-3">
+        <p
+          v-if="inlineProxy.pending"
+          class="mr-auto text-xs text-amber-700 dark:text-amber-400"
+          data-test="inline-proxy-pending-reason"
+        >
+          {{ t('admin.proxies.quickCreate.pendingBlocksSubmit') }}
+        </p>
         <button @click="handleClose" type="button" class="btn btn-secondary">
           {{ t('common.cancel') }}
         </button>
         <button
           type="submit"
           form="edit-account-form"
-          :disabled="submitting"
+          :disabled="submitting || inlineProxy.pending"
           class="btn btn-primary"
           data-tour="account-form-submit"
         >
@@ -3453,6 +3473,18 @@
     @confirm="handleMixedChannelConfirm"
     @cancel="handleMixedChannelCancel"
   />
+
+  <!-- Unused inline proxy cleanup -->
+  <ConfirmDialog
+    :show="inlineProxy.showCleanupPrompt"
+    :title="t('admin.proxies.quickCreate.cleanupTitle')"
+    :message="t('admin.proxies.quickCreate.cleanupMessage', inlineProxy.unusedIds.length)"
+    :confirm-text="t('admin.proxies.quickCreate.cleanupDelete')"
+    :cancel-text="t('admin.proxies.quickCreate.cleanupKeep')"
+    :danger="true"
+    @confirm="inlineProxy.confirmDelete"
+    @cancel="inlineProxy.keep"
+  />
 </template>
 
 <script setup lang="ts">
@@ -3464,6 +3496,7 @@ import { adminAPI } from '@/api/admin'
 import { SCHEDULING_THRESHOLD_PLATFORMS } from '@/api/admin/settings'
 import { useQuotaNotifyState } from '@/composables/useQuotaNotifyState'
 import { useIsOwner } from '@/components/account/ownerAccess'
+import { useInlineProxySession } from '@/composables/useInlineProxySession'
 import type {
   Account,
   Proxy,
@@ -3592,10 +3625,23 @@ const props = defineProps<Props>()
 const emit = defineEmits<{
   close: []
   updated: [account: Account]
+  'proxy-added': [proxy: Proxy]
+  'proxy-deleted': [id: number]
 }>()
 
 const { t } = useI18n()
 const appStore = useAppStore()
+
+// Proxies created inline from this form (ProxySelector allowCreate).
+const inlineProxy = reactive(useInlineProxySession({
+  onAdded: (proxy) => emit('proxy-added', proxy),
+  onDeleted: (id) => emit('proxy-deleted', id),
+  onDeleteFailed: () => appStore.showError(t('admin.proxies.quickCreate.cleanupFailed'))
+}))
+const proxyOptions = computed(() => inlineProxy.mergeProxies(props.proxies))
+watch(() => props.show, (show) => {
+  if (!show) inlineProxy.reset()
+})
 // 所有者：settings/TLS 指纹/上游计费/模型同步/用量面板等接口为管理员专属，跳过请求并隐藏入口。
 const isOwner = useIsOwner()
 const browserTimeZone = getBrowserTimeZone()
@@ -5739,9 +5785,11 @@ const parseDateTimeLocal = parseDateTimeLocalInput
 
 // Methods
 const handleClose = () => {
-  antigravityMixedChannelConfirmed.value = false
-  clearMixedChannelDialog()
-  emit('close')
+  inlineProxy.requestClose(() => {
+    antigravityMixedChannelConfirmed.value = false
+    clearMixedChannelDialog()
+    emit('close')
+  })
 }
 
 const persistGrokMediaEligibility = async (accountID: number, updatedAccount: Account): Promise<Account> => {
@@ -5787,6 +5835,7 @@ const submitUpdateAccount = async (accountID: number, updatePayload: Record<stri
     let updatedAccount = await adminAPI.accounts.update(accountID, withAntigravityConfirmFlag(updatePayload))
     updatedAccount = await persistGrokMediaEligibility(accountID, updatedAccount)
     appStore.showSuccess(t('admin.accounts.accountUpdated'))
+    inlineProxy.markUsed(form.proxy_id)
     emit('updated', updatedAccount)
     handleClose()
   } catch (error: any) {
@@ -5809,6 +5858,10 @@ const submitUpdateAccount = async (accountID: number, updatePayload: Record<stri
 const handleSubmit = async () => {
   if (!props.account) return
   const accountID = props.account.id
+  if (inlineProxy.pending) {
+    appStore.showError(t('admin.proxies.quickCreate.pendingBlocksSubmit'))
+    return
+  }
 
   if (form.status !== 'active' && form.status !== 'inactive' && form.status !== 'error') {
     appStore.showError(t('admin.accounts.pleaseSelectStatus'))
