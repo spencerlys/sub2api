@@ -50,15 +50,15 @@ type GrokQuotaResetResult struct {
 }
 
 type GrokQuotaService struct {
-	accountRepo    AccountRepository
-	proxyRepo      ProxyRepository
-	tokenProvider  *GrokTokenProvider
+	accountRepo         AccountRepository
+	proxyRepo           ProxyRepository
+	tokenProvider       *GrokTokenProvider
 	httpUpstream        HTTPUpstream
 	tlsFPProfileService *TLSFingerprintProfileService
 	usageLogRepo        UsageLogRepository
-	settingService *SettingService
-	cfg            *config.Config
-	probeFlight    singleflight.Group
+	settingService      *SettingService
+	cfg                 *config.Config
+	probeFlight         singleflight.Group
 }
 
 func NewGrokQuotaService(
