@@ -19,6 +19,11 @@ import (
 const (
 	// upstreamModelUnavailableReason 写入 model_rate_limits 的原因，用来区分真正的限流。
 	upstreamModelUnavailableReason = "upstream_model_unavailable"
+	// upstreamModelGoneReason is the same 24h pause, written when the rejection was
+	// Anthropic's 404 not_found_error ("model: X"), i.e. the model does not exist
+	// rather than the account's plan lacking it. Only this reason (and the generic
+	// upstream 404 reason) can make the gateway answer the model 404 locally.
+	upstreamModelGoneReason = "upstream_404_model_unavailable"
 	// upstreamModelUnavailablePause 模型在该账号上的暂停时长；到期后由下一次真实请求重新验证。
 	upstreamModelUnavailablePause = 24 * time.Hour
 )
@@ -104,16 +109,26 @@ func isAnthropicModelEntitlementRejection(statusCode int, body []byte, models ..
 
 // markAnthropicModelUnavailable 真实请求被拒：该模型在此账号上暂停 24 小时
 // （model_rate_limits，reason=upstream_model_unavailable，调度已据此排除）。账号状态不变，其它模型照常调度。
-func (s *RateLimitService) markAnthropicModelUnavailable(ctx context.Context, account *Account, requestedModel string, statusCode int) {
+func (s *RateLimitService) markAnthropicModelUnavailable(ctx context.Context, account *Account, requestedModel string, statusCode int, body []byte) {
 	if s == nil || s.accountRepo == nil || account == nil {
 		return
 	}
 	resetAt := time.Now().Add(upstreamModelUnavailablePause)
 	scope := modelRateLimitKeyForUpstreamModelNotFound(ctx, account, requestedModel)
+	reason := upstreamModelUnavailableReason
+	if isAnthropicModelNotFound404(statusCode, body) {
+		reason = upstreamModelGoneReason
+	}
 	if scope != "" {
-		if err := s.accountRepo.SetModelRateLimit(ctx, account.ID, scope, resetAt, upstreamModelUnavailableReason); err != nil {
+		if err := s.accountRepo.SetModelRateLimit(ctx, account.ID, scope, resetAt, reason); err != nil {
 			slog.Warn("upstream_model_unavailable_set_model_rate_limit_failed", "account_id", account.ID, "model", scope, "error", err)
 		}
 	}
-	slog.Info("upstream_model_unavailable", "account_id", account.ID, "model", scope, "status_code", statusCode, "until", resetAt)
+	slog.Info("upstream_model_unavailable", "account_id", account.ID, "model", scope, "status_code", statusCode, "reason", reason, "until", resetAt)
+}
+
+// isAnthropicModelNotFound404 is Anthropic's answer for a model that does not
+// exist: 404 {"type":"error","error":{"type":"not_found_error","message":"model: X"}}.
+func isAnthropicModelNotFound404(statusCode int, body []byte) bool {
+	return statusCode == http.StatusNotFound && gjson.GetBytes(body, "error.type").String() == "not_found_error"
 }

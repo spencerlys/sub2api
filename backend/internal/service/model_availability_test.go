@@ -91,7 +91,12 @@ func TestHandleUpstreamError_ModelEntitlementPausesModelNotAccount(t *testing.T)
 			require.Empty(t, repo.setErrors, "account must not be marked error")
 			require.Len(t, repo.rateLimits, 1)
 			require.Equal(t, "claude-fable-5-2", repo.rateLimits[0].scope)
-			require.Equal(t, upstreamModelUnavailableReason, repo.rateLimits[0].reason)
+			if status == http.StatusNotFound {
+				// Anthropic's "model: X" 404 means the model does not exist.
+				require.Equal(t, upstreamModelGoneReason, repo.rateLimits[0].reason)
+			} else {
+				require.Equal(t, upstreamModelUnavailableReason, repo.rateLimits[0].reason)
+			}
 			require.WithinDuration(t, time.Now().Add(24*time.Hour), repo.rateLimits[0].resetAt, 5*time.Second, "paused for a fixed 24h")
 			require.Empty(t, repo.extraCalls, "no stored model list exists any more")
 		})

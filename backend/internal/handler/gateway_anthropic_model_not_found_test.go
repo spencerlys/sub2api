@@ -126,6 +126,9 @@ type modelNotFoundAccountRepo struct {
 	mu        sync.Mutex
 	accounts  []service.Account
 	cooldowns []string
+	// paused are group accounts scheduling skips for now (rate window, temporary
+	// pause) but that still serve the model; only the availability list has them.
+	paused []service.Account
 }
 
 func (r *modelNotFoundAccountRepo) SetModelRateLimit(_ context.Context, id int64, scope string, _ time.Time, reason ...string) error {
@@ -140,7 +143,9 @@ func (r *modelNotFoundAccountRepo) ListSchedulableByGroupID(context.Context, int
 }
 
 func (r *modelNotFoundAccountRepo) ListModelAvailabilityCandidates(context.Context, *int64, []string, bool) ([]service.Account, error) {
-	return r.accounts, nil
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append(append([]service.Account(nil), r.accounts...), r.paused...), nil
 }
 
 type modelNotFoundHarness struct {
@@ -416,7 +421,8 @@ func TestGatewayMessagesAnthropicModelNotFound_AllCandidatesCooledFor404(t *test
 		reasons []string
 		want404 bool
 	}{
-		{name: "upstream 404 cooldown", reasons: []string{"upstream_404_model_not_found", "upstream_model_unavailable"}, want404: true},
+		{name: "upstream 404 cooldown", reasons: []string{"upstream_404_model_not_found", "upstream_404_model_unavailable"}, want404: true},
+		{name: "plan-gated cooldown keeps 503", reasons: []string{"upstream_model_unavailable", "upstream_model_unavailable"}},
 		{name: "other cooldown keeps 503", reasons: []string{"upstream_404_model_not_found", "some_rate_limit"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -466,7 +472,7 @@ func TestGatewayMessagesAnthropicModelNotFound_QuorumOfCandidates(t *testing.T) 
 		want404 bool
 	}{
 		{name: "19 of 20 cooled", cooled: 19, other: 1, want404: true},
-		{name: "16 of 21 cooled (production case)", cooled: 16, other: 5, want404: true},
+		{name: "16 of 21 cooled", cooled: 16, other: 5, want404: true},
 		{name: "half cooled keeps 503", cooled: 5, other: 5},
 		{name: "2 of 20 cooled keeps 503 (gated model)", cooled: 2, other: 18},
 	} {
@@ -475,7 +481,7 @@ func TestGatewayMessagesAnthropicModelNotFound_QuorumOfCandidates(t *testing.T) 
 			id := int64(9800)
 			for i := 0; i < tc.cooled; i++ {
 				id++
-				accounts = append(accounts, cooledAccount(id, "upstream_model_unavailable"))
+				accounts = append(accounts, cooledAccount(id, "upstream_404_model_unavailable"))
 			}
 			for i := 0; i < tc.other; i++ {
 				id++
@@ -499,4 +505,28 @@ func TestGatewayMessagesAnthropicModelNotFound_QuorumOfCandidates(t *testing.T) 
 			require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
 		})
 	}
+}
+
+// Accounts that serve the model but are paused for now (rate window, temporary
+// pause) are left out of scheduling, not out of the group. A few "model does
+// not exist" cooldowns must not outvote them into a model 404: the answer stays
+// a capacity error the client retries.
+func TestGatewayMessagesAnthropicModelNotFound_PausedServingAccountsKeep503(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	var accounts []*service.Account
+	for id := int64(9901); id <= 9903; id++ {
+		accounts = append(accounts, cooledAccount(id, "upstream_404_model_unavailable"))
+	}
+	store := &fakePlatformModelStore{}
+	m := newModelNotFoundHarnessWith(t, store, accounts, map[int64]func() *http.Response{}, nil)
+	for id := int64(9911); id <= 9918; id++ {
+		acc := setupTokenAccount(id)
+		acc.AccountGroups = []service.AccountGroup{{AccountID: id, GroupID: 9700}}
+		m.repo.paused = append(m.repo.paused, *acc)
+	}
+
+	rec, _ := m.serve(t, "/v1/messages", retiredModelMessagesBody, m.h.Messages)
+
+	require.Empty(t, m.upstream.seen)
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
 }

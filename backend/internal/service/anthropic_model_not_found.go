@@ -517,16 +517,54 @@ func (s *GatewayService) AnthropicModelNotFoundForRequest(ctx context.Context, g
 	return wire, true
 }
 
-// AnthropicModelNotFoundOnAllCandidates reports whether every account that
-// could serve model is excluded by a model-not-found cooldown for it (the two
-// reasons written when the upstream said the model does not exist). Then the
-// "no available accounts" outcome is really Anthropic's 404, not a capacity
-// problem. Returns the upstream model name to echo.
+// anthropicModelNotFoundQuorumCandidates lists every active, schedulable
+// account in the group that could serve model, ignoring transient state (rate
+// limit windows, temporary pauses, scheduling thresholds). The quorum is judged
+// against this list: accounts that serve the model but are cooling down must
+// keep the answer a capacity error, never a model 404.
+func (s *GatewayService) anthropicModelNotFoundQuorumCandidates(ctx context.Context, groupID *int64, model string) ([]*Account, bool) {
+	if GenericCompositePoolActive(ctx) || s.accountRepo == nil {
+		return nil, false
+	}
+	if _, resolvedGroupID, err := s.checkClaudeCodeRestriction(ctx, groupID); err != nil || derefGroupID(resolvedGroupID) != derefGroupID(groupID) {
+		return nil, false
+	}
+	// Scheduling decides whether Antigravity accounts join Anthropic requests.
+	_, useMixed, err := s.listSchedulableAccounts(ctx, groupID, PlatformAnthropic, false)
+	if err != nil {
+		return nil, false
+	}
+	platforms := []string{PlatformAnthropic}
+	if useMixed {
+		platforms = append(platforms, PlatformAntigravity)
+	}
+	includeGrouped := groupID == nil && s.cfg != nil && s.cfg.UsesSharedSimpleModePool()
+	accounts, err := s.accountRepo.ListModelAvailabilityCandidates(ctx, groupID, platforms, includeGrouped)
+	if err != nil {
+		return nil, false
+	}
+	out := make([]*Account, 0, len(accounts))
+	for i := range accounts {
+		acc := &accounts[i]
+		if !s.gatewaySchedulingPlatformMatchesAccount(ctx, acc, PlatformAnthropic, useMixed) || !s.gatewaySchedulingModelSupported(ctx, acc, model) {
+			continue
+		}
+		out = append(out, acc)
+	}
+	return out, len(out) > 0
+}
+
+// AnthropicModelNotFoundOnAllCandidates reports whether the accounts that could
+// serve model are (by quorum) excluded by a cooldown written because Anthropic
+// answered 404 not_found_error for it. Then the "no available accounts" outcome
+// is really Anthropic's 404, not a capacity problem. Plan or entitlement
+// rejections ("not available on your plan") never count: other accounts may
+// serve the model. Returns the upstream model name to echo.
 func (s *GatewayService) AnthropicModelNotFoundOnAllCandidates(ctx context.Context, groupID *int64, model string) (string, bool) {
 	if s == nil {
 		return "", false
 	}
-	candidates, ok := s.anthropicModelNotFoundCandidates(ctx, groupID, strings.TrimSpace(model))
+	candidates, ok := s.anthropicModelNotFoundQuorumCandidates(ctx, groupID, strings.TrimSpace(model))
 	if !ok {
 		return "", false
 	}
@@ -539,7 +577,7 @@ func (s *GatewayService) AnthropicModelNotFoundOnAllCandidates(ctx context.Conte
 				continue
 			}
 			switch acc.modelRateLimitReason(scope) {
-			case upstreamModelNotFoundReason, upstreamModelUnavailableReason:
+			case upstreamModelNotFoundReason, upstreamModelGoneReason:
 				key = scope
 			}
 			if key != "" {
@@ -547,8 +585,8 @@ func (s *GatewayService) AnthropicModelNotFoundOnAllCandidates(ctx context.Conte
 			}
 		}
 		if key == "" {
-			// Excluded for another reason (temporarily unschedulable, RPM, ...).
-			// Tolerated as long as almost every candidate reported the model missing.
+			// Not cooled for a missing model: serving it, or blocked for another
+			// reason (rate window, proxy down, plan-gated). Counts against the quorum.
 			continue
 		}
 		if name != "" && name != key {
@@ -565,12 +603,11 @@ func (s *GatewayService) AnthropicModelNotFoundOnAllCandidates(ctx context.Conte
 
 // anthropicModelNotFoundQuorum is true when the "model does not exist"
 // cooldowns cover the group: every candidate, or at least 3 of them and more
-// than half. It is only consulted once no candidate could be selected, so a
-// candidate without the cooldown is already blocked for another reason (proxy
-// down, token refresh, rate window). Requiring every candidate turned
-// Anthropic's 404 for a retired model back into a 503 (production: 16 of 21
-// accounts reported it). A minority of 404s (plan or verification gated
-// models, e.g. 2 of 20 accounts) still reads as a capacity problem.
+// than half. It is only consulted once no candidate could be selected, and the
+// candidates include accounts in a transient pause, so a majority means most of
+// the group's accounts were told the model does not exist. Requiring every
+// candidate turned a retired model's 404 back into a 503 whenever a few
+// accounts were down for unrelated reasons (proxy outage, token refresh).
 func anthropicModelNotFoundQuorum(cooled, total int) bool {
 	if cooled == 0 || total == 0 {
 		return false
