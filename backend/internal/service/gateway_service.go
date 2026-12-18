@@ -509,6 +509,27 @@ var allowedHeaders = map[string]bool{
 	"x-client-request-id":                       true,
 }
 
+// isAllowedClientHeader reports whether a client header may be forwarded to
+// Anthropic. Besides the fixed list, Claude Code's own x-claude-code-* and
+// x-claude-1p-* request hints pass through as the client sent them (request
+// class, prompt id, agent ids, compaction markers ...), so a real client's
+// request reaches upstream as it would directly. Names that look like secrets
+// (an IDE authorization or tunnel credential meant for local use) stay out.
+func isAllowedClientHeader(lowerKey string) bool {
+	if allowedHeaders[lowerKey] {
+		return true
+	}
+	if !strings.HasPrefix(lowerKey, "x-claude-code-") && !strings.HasPrefix(lowerKey, "x-claude-1p-") {
+		return false
+	}
+	for _, secret := range []string{"authorization", "credential", "token", "secret", "cookie"} {
+		if strings.Contains(lowerKey, secret) {
+			return false
+		}
+	}
+	return true
+}
+
 // ErrStickySessionNotFound is returned by GatewayCache.GetSessionAccountID
 // when no binding exists for the session. It abstracts away the underlying
 // cache implementation (e.g. redis.Nil), mirroring ErrRefreshTokenNotFound.

@@ -322,7 +322,7 @@ func createReqClient(proxyURL string) (*req.Client, error) {
 // are made by the CLI itself (UA axios/x.y.z), so they must not carry the Chrome
 // impersonation used for the claude.ai browser steps: Chrome 120 TLS + h2 +
 // sec-ch-ua/sec-fetch/zh-CN headers under an axios User-Agent is an impossible
-// client. Use the built-in Claude Code 2.1.337 ClientHello over HTTP/1.1 instead;
+// client. Use the built-in Claude Code 2.1.352 ClientHello over HTTP/1.1 instead;
 // the hook also applies inside HTTP CONNECT and SOCKS5 tunnels. Only accounts on
 // gateway.tls_fingerprint.next_account_ids use this client (see tokenClient).
 func createTokenReqClient(proxyURL string) (*req.Client, error) {

@@ -246,7 +246,7 @@ func (s *TLSFingerprintProfileService) ResolveTLSProfile(account *Account) *tlsf
 }
 
 // builtinProfile returns the built-in ClientHello for an account without a
-// usable bound profile: the Claude Code 2.1.337 capture for accounts on the
+// usable bound profile: the Claude Code 2.1.352 capture for accounts on the
 // gateway.tls_fingerprint.next_account_ids list, the default one otherwise.
 func (s *TLSFingerprintProfileService) builtinProfile(accountID int64) *tlsfingerprint.Profile {
 	if s.nextBuiltinAccounts.Contains(accountID) {

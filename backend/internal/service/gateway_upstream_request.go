@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -194,7 +195,7 @@ func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Contex
 	if tokenType != "oauth" || !mimicClaudeCode {
 		for key, values := range clientHeaders {
 			lowerKey := strings.ToLower(key)
-			if allowedHeaders[lowerKey] {
+			if isAllowedClientHeader(lowerKey) {
 				wireKey := resolveWireCasing(key)
 				for _, v := range values {
 					addHeaderRaw(req.Header, wireKey, v)
@@ -223,6 +224,7 @@ func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Contex
 	// （user-agent/x-stainless-*/x-app/Accept/x-stainless-helper-method/x-client-request-id）
 	if tokenType == "oauth" && mimicClaudeCode {
 		applyClaudeCodeMimicHeaders(req, reqStream, mimicUserAgent)
+		applyClaudeCodeMimicMessageHeaders(req, body)
 	}
 
 	// 写入最终 anthropic-beta header
@@ -1061,6 +1063,7 @@ func applyClaudeCodeMimicHeaders(req *http.Request, isStream bool, mimicUserAgen
 	if req == nil {
 		return
 	}
+	_ = isStream // Claude Code streams without x-stainless-helper-method (capture 2026-12-19).
 	// Start with the standard defaults (fill missing).
 	applyClaudeOAuthHeaderDefaults(req)
 	// Then force key headers to match Claude Code fingerprint regardless of what the client sent.
@@ -1073,18 +1076,85 @@ func applyClaudeCodeMimicHeaders(req *http.Request, isStream bool, mimicUserAgen
 			// 版本号与 billing 路径共用同一字符串（见 mimicUserAgent 注释）。
 			value = mimicUserAgent
 		}
+		// x-stainless-* describe the client machine. The account's stored identity
+		// (ApplyFingerprint, applied before this) wins so that every request on one
+		// account reports the same machine; the defaults only fill gaps.
+		if strings.HasPrefix(strings.ToLower(key), "x-stainless-") &&
+			!strings.EqualFold(key, "X-Stainless-Retry-Count") && !strings.EqualFold(key, "X-Stainless-Timeout") &&
+			getHeaderRaw(req.Header, key) != "" {
+			continue
+		}
 		setHeaderRaw(req.Header, resolveWireCasing(key), value)
 	}
 	// Real Claude CLI uses Accept: application/json (even for streaming).
 	setHeaderRaw(req.Header, "Accept", "application/json")
-	if isStream {
-		setHeaderRaw(req.Header, "x-stainless-helper-method", "stream")
-	}
+	deleteHeaderAllForms(req.Header, "x-stainless-helper-method")
+	// Bun's fetch advertises these four; the upstream client decodes all of them.
+	setHeaderRaw(req.Header, "Accept-Encoding", "gzip, deflate, br, zstd")
 	// Real Claude CLI 每个请求都会生成一个新的 UUID 放在 x-client-request-id。
 	// 上游会以此作为会话/请求指纹的一部分，缺失或重复都可能触发第三方判定。
 	if getHeaderRaw(req.Header, "x-client-request-id") == "" {
 		setHeaderRaw(req.Header, "x-client-request-id", uuid.NewString())
 	}
+}
+
+// applyClaudeCodeMimicMessageHeaders sets the request hints and the session and
+// prompt ids Claude Code sends with every main-loop /v1/messages request. The session id comes from the (already
+// rewritten) metadata.user_id; the prompt id is stable for one user turn, the
+// way the CLI keeps it across the tool calls that answer one prompt.
+func applyClaudeCodeMimicMessageHeaders(req *http.Request, body []byte) {
+	if req == nil {
+		return
+	}
+	setHeaderRaw(req.Header, "x-claude-1p-request-class", "main")
+	setHeaderRaw(req.Header, "x-claude-code-request-class", "main")
+	setHeaderRaw(req.Header, "x-claude-code-sandy-plover", "[]")
+	uid := gjson.GetBytes(body, "metadata.user_id").String()
+	if uid == "" {
+		return
+	}
+	parsed := ParseMetadataUserID(uid)
+	if parsed == nil || parsed.SessionID == "" {
+		return
+	}
+	setHeaderRaw(req.Header, "X-Claude-Code-Session-Id", parsed.SessionID)
+	setHeaderRaw(req.Header, "x-claude-code-prompt-id", mimicPromptID(parsed.SessionID, body))
+}
+
+// mimicPromptID derives a UUID from the session and the position of the last
+// user message that is a prompt (not only tool results), so it changes once per
+// user turn and stays put through the tool loop.
+func mimicPromptID(sessionID string, body []byte) string {
+	turn := 0
+	gjson.GetBytes(body, "messages").ForEach(func(_, msg gjson.Result) bool {
+		if msg.Get("role").String() != "user" {
+			return true
+		}
+		content := msg.Get("content")
+		if content.Type == gjson.String {
+			turn++
+			return true
+		}
+		onlyToolResults := content.IsArray() && len(content.Array()) > 0
+		content.ForEach(func(_, block gjson.Result) bool {
+			if block.Get("type").String() != "tool_result" {
+				onlyToolResults = false
+				return false
+			}
+			return true
+		})
+		if !onlyToolResults {
+			turn++
+		}
+		return true
+	})
+	// Deterministic, but shaped like the random v4 UUIDs the CLI sends.
+	sum := sha256.Sum256([]byte(sessionID + "/prompt/" + strconv.Itoa(turn)))
+	var id uuid.UUID
+	copy(id[:], sum[:16])
+	id[6] = (id[6] & 0x0f) | 0x40
+	id[8] = (id[8] & 0x3f) | 0x80
+	return id.String()
 }
 
 func truncateForLog(b []byte, maxBytes int) string {

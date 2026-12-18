@@ -158,7 +158,7 @@ func TestClaudeTokenClientDoesNotImpersonateChrome(t *testing.T) {
 }
 
 // A refresh for an account on gateway.tls_fingerprint.next_account_ids goes
-// through the CLI-fingerprint client: Claude Code 2.1.337 ClientHello, HTTP/1.1.
+// through the CLI-fingerprint client: Claude Code 2.1.352 ClientHello, HTTP/1.1.
 // The account ID travels from OAuthService.RefreshAccountToken in the context.
 func TestClaudeTokenRefresh_ListedAccountUsesCLIClient(t *testing.T) {
 	tokenURL, got := startHelloListener(t)

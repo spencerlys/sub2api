@@ -699,7 +699,7 @@ func TestLocalCapture_DefaultMatchesProductionHello(t *testing.T) {
 	}
 }
 
-// The real Claude Code 2.1.337 ClientHello as captured from the CLI binary;
+// The real Claude Code 2.1.352 ClientHello as captured from the CLI binary;
 // ClaudeCodeProfile must reproduce it field by field, not just by hash.
 func TestLocalCapture_ClaudeCodeProfileMatchesCapturedHello(t *testing.T) {
 	h := captureHello(t, ClaudeCodeProfile())
@@ -708,7 +708,7 @@ func TestLocalCapture_ClaudeCodeProfileMatchesCapturedHello(t *testing.T) {
 		"extensions":   "0,23,65281,10,11,35,16,5,13,18,51,45,43",
 		"curves":       "4588,29,23,24",
 		"keyShares":    "4588,29",
-		"sigAlgs":      "1027,2052,1025,1283,2053,1281,2054,1537,2055,1539,513",
+		"sigAlgs":      "2309,2310,2308,1027,2052,1025,1283,2053,1281,2054,1537,2055,1539,513",
 		"versions":     "772,771",
 		"pointFormats": "0",
 		"alpn":         "http/1.1",

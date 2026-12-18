@@ -165,7 +165,7 @@ func TestHTTPUpstreamLogRedactsProxyCredentials(t *testing.T) {
 	require.Equal(t, directKey, redactCacheKeyForLog(directKey, directProxyKey))
 }
 
-// The two built-in ClientHellos (default for most accounts, Claude Code 2.1.337
+// The two built-in ClientHellos (default for most accounts, Claude Code 2.1.352
 // for accounts on gateway.tls_fingerprint.next_account_ids) must never share a
 // cached client or connection pool, even on a shared proxy; accounts on the same
 // built-in still share one.

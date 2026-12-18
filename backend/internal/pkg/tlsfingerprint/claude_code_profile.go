@@ -3,19 +3,21 @@ package tlsfingerprint
 import "slices"
 
 // ClaudeCodeProfileName names the built-in ClientHello captured from Claude Code
-// 2.1.337. It sits next to the default one (empty Profile, see the default*
+// 2.1.352. It sits next to the default one (empty Profile, see the default*
 // values in dialer.go) so that it can be rolled out per account before it
 // replaces the default.
-const ClaudeCodeProfileName = "Built-in Claude Code 2.1.337"
+const ClaudeCodeProfileName = "Built-in Claude Code 2.1.352"
 
-// ClientHello of the Claude Code CLI native build 2.1.337 (macOS arm64), which
-// runs on Bun (BoringSSL), captured with a local listener; the BoringSSL
+// ClientHello of the Claude Code CLI native build 2.1.352 (macOS arm64, Bun 1.5.0,
+// BoringSSL), captured with a local listener on 2026-12-19; the BoringSSL
 // ClientHello does not depend on the OS. Compared with the default profile it
 // sends X25519MLKEM768 first in supported_groups and key_share, adds ed25519 and
-// ecdsa_secp521r1_sha512 to signature_algorithms and has no GREASE ECH.
+// ecdsa_secp521r1_sha512 to signature_algorithms and has no GREASE ECH. Since
+// 2.1.352 (Bun 1.5) signature_algorithms starts with the three ML-DSA schemes;
+// 2.1.337 sent the same hello without them (JA4 ..._7f527383e249).
 //
 // JA3 Hash: 1523504b38f0fae0d881d4b6554aac1b
-// JA4:      t13d1713h1_5b57614c22b0_7f527383e249
+// JA4:      t13d1713h1_5b57614c22b0_cede769a2fb3
 //
 // Every field is spelled out so that the capture stays frozen even if the
 // default values change. The local tests (dialer_local_test.go) reproduce it
@@ -43,6 +45,9 @@ var (
 	}
 
 	claudeCodeSignatureAlgorithms = []uint16{
+		0x0905, // mldsa65
+		0x0906, // mldsa87
+		0x0904, // mldsa44
 		0x0403, // ecdsa_secp256r1_sha256
 		0x0804, // rsa_pss_rsae_sha256
 		0x0401, // rsa_pkcs1_sha256
@@ -73,7 +78,7 @@ var (
 	}
 )
 
-// ClaudeCodeProfile returns the Claude Code 2.1.337 ClientHello as a fully
+// ClaudeCodeProfile returns the Claude Code 2.1.352 ClientHello as a fully
 // populated Profile. Each call returns a fresh copy, so callers may not affect
 // one another.
 func ClaudeCodeProfile() *Profile {

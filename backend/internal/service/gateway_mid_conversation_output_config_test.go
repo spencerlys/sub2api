@@ -213,7 +213,12 @@ func TestForward_PerTurnControlMessageOutputConfig(t *testing.T) {
 				require.NotNil(t, upstream.lastReq)
 
 				beta := getHeaderRaw(upstream.lastReq.Header, "anthropic-beta")
-				require.Equal(t, withBeta && mode != "oauth_mimic", anthropicBetaTokensContains(beta, perTurnBeta))
+				// The mimic path sends Claude Code's own per-turn token whenever the body
+				// carries a message-level output_config; never the non-CLI token.
+				require.Equal(t, withBeta || mode == "oauth_mimic", anthropicBetaTokensContains(beta, perTurnBeta))
+				if mode == "oauth_mimic" {
+					require.False(t, anthropicBetaTokensContains(beta, claude.BetaMidConversationOutputConfig))
+				}
 				wantControl := withBeta || mode == "oauth_mimic"
 				messages := gjson.GetBytes(upstream.lastBody, "messages").Array()
 				if wantControl {
@@ -332,7 +337,7 @@ func TestBuildUpstreamRequestOAuthMimic_MidConversationOutputConfig(t *testing.T
 			c, _ := gin.CreateTestContext(rec)
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
 			if tc.policyFilterDrops {
-				c.Set(betaPolicyFilterSetKey, map[string]struct{}{claude.BetaMidConversationOutputConfig: {}})
+				c.Set(betaPolicyFilterSetKey, map[string]struct{}{claude.BetaPerTurnControl: {}})
 			}
 
 			account := &Account{ID: 701, Platform: PlatformAnthropic, Type: AccountTypeOAuth,
@@ -354,8 +359,10 @@ func TestBuildUpstreamRequestOAuthMimic_MidConversationOutputConfig(t *testing.T
 			outBody := readUpstreamBodyForTest(t, req)
 			outBeta := getHeaderRaw(req.Header, "anthropic-beta")
 			require.Equalf(t, tc.wantHeaderHasBeta,
-				anthropicBetaTokensContains(outBeta, claude.BetaMidConversationOutputConfig),
+				anthropicBetaTokensContains(outBeta, claude.BetaPerTurnControl),
 				"outgoing anthropic-beta 必须与 filter 结果一致（outgoing beta=%q）", outBeta)
+			require.False(t, anthropicBetaTokensContains(outBeta, claude.BetaMidConversationOutputConfig),
+				"mimic never sends the token Claude Code itself does not have")
 
 			msgs := gjson.GetBytes(outBody, "messages").Array()
 			require.Len(t, msgs, tc.wantMsgLen,

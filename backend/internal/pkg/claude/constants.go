@@ -34,6 +34,13 @@ const (
 	BetaPerTurnControl              = "per-turn-control-2026-07-01"
 	BetaExtendedCacheTTL            = "extended-cache-ttl-2025-04-11"
 
+	// Sent by Claude Code 2.1.352 on every main-loop request (local capture 2026-12-19).
+	BetaToolProvenance               = "tool-provenance-2026-10-26"
+	BetaThinkingTokenCount           = "thinking-token-count-2026-05-13"
+	BetaAdvancedToolUse              = "advanced-tool-use-2025-11-20"
+	BetaMidConversationSystemClearAt = "mid-conversation-system-clear-at-2026-08-21"
+	BetaCacheDiagnosis               = "cache-diagnosis-2026-04-07"
+
 	// server-side refusal fallback beta 字段族（beta Messages API 专有）。
 	// 客户端（Claude Code / SDK / OpenCode 等）会默认透传 body.fallbacks /
 	// body.fallback_credit_token，上游仅在 anthropic-beta 携带对应 token 时接受；
@@ -90,28 +97,50 @@ const DefaultCacheControlTTL = "5m"
 // 直接引用本常量只在"表达内置基线"时才正确（例如覆盖值的下限校验）。
 const CLICurrentVersion = "2.1.321"
 
-// FullClaudeCodeMimicryBetas 返回最"像"真实 Claude Code CLI 的完整 beta 列表，
-// 用于 OAuth 账号伪装成 Claude Code 时使用。
-// 顺序与真实 CLI 抓包一致。
+// FullClaudeCodeMimicryBetas returns the anthropic-beta list a real Claude Code
+// main-loop request carries, in the same order. Source: Claude Code 2.1.352
+// captured locally on 2026-12-19 (2.1.337 sends the same list).
 //
 // 使用建议：
 //   - OAuth mimic：所有模型（包括 Haiku）都使用这整份列表。
 //   - OAuth 真实客户端透传：保留客户端 beta；未提供时使用模型对应默认值。
 //   - API-key 账号：不要使用本函数，参见 APIKeyBetaHeader。
 //   - 不默认加入 redact-thinking，避免上游抹除 thinking 内容；客户端显式传入时由合并逻辑保留。
+//   - Never mid-conversation-output-config-2026-07-01: no Claude Code build has it
+//     (2.1.321, 2.1.337, 2.1.352 checked). Claude Code uses per-turn-control.
 func FullClaudeCodeMimicryBetas() []string {
 	return []string{
 		BetaClaudeCode,
 		BetaOAuth,
 		BetaInterleavedThinking,
-		BetaPromptCachingScope,
-		BetaEffort,
 		BetaContextManagement,
+		BetaPromptCachingScope,
+		BetaPerTurnControl,
+		BetaMidConversationToolChanges,
+		BetaToolProvenance,
+		BetaThinkingTokenCount,
+		BetaAdvancedToolUse,
+		BetaMidConversationSystemClearAt,
+		BetaEffort,
 		BetaThinkingBindingControls,
-		BetaMidConversationOutputConfig,
 		BetaExtendedCacheTTL,
+		BetaCacheDiagnosis,
 	}
 }
+
+// SDK and runtime versions Claude Code reports in x-stainless-* (2.1.337 and
+// 2.1.352 both send these; captured 2026-12-19).
+const (
+	StainlessPackageVersion = "0.128.0"
+	StainlessRuntimeVersion = "v26.12.1"
+)
+
+// Retired defaults: an account identity that still carries both of these was
+// built from our old hard-coded values, not learned from a real client.
+const (
+	RetiredStainlessPackageVersion = "0.94.0"
+	RetiredStainlessRuntimeVersion = "v24.3.0"
+)
 
 // DefaultHeaders 是 Claude Code 客户端默认请求头。
 // 每次调用现构造：User-Agent 走 DefaultUserAgent()（运行期可变版本号），
@@ -124,11 +153,11 @@ func DefaultHeaders() map[string]string {
 		// 版本参考：对齐 Parrot (src/transform/cc_mimicry.py:49) 的 CLI_USER_AGENT。
 		"User-Agent":                                DefaultUserAgent(),
 		"X-Stainless-Lang":                          "js",
-		"X-Stainless-Package-Version":               "0.94.0",
+		"X-Stainless-Package-Version":               StainlessPackageVersion,
 		"X-Stainless-OS":                            "Linux",
 		"X-Stainless-Arch":                          "arm64",
 		"X-Stainless-Runtime":                       "node",
-		"X-Stainless-Runtime-Version":               "v24.3.0",
+		"X-Stainless-Runtime-Version":               StainlessRuntimeVersion,
 		"X-Stainless-Retry-Count":                   "0",
 		"X-Stainless-Timeout":                       "600",
 		"X-App":                                     "cli",

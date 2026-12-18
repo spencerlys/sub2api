@@ -25,9 +25,11 @@ func TestBuildUpstreamRequestToolChangeBetas(t *testing.T) {
 	}{
 		{"both", mid + "," + inline, nil, true, true},
 		{"mid only", mid, nil, true, false},
-		{"inline only", inline, nil, false, true},
-		{"absent", "", nil, false, false},
-		{"unknown", inline + "-other", nil, false, false},
+		// Claude Code sends mid-conversation-tool-changes on every request, so the
+		// mimic list carries it even when the client did not ask for it.
+		{"inline only", inline, nil, true, true},
+		{"absent", "", nil, true, false},
+		{"unknown", inline + "-other", nil, true, false},
 		{"duplicate", inline + ", " + inline + "," + mid, nil, true, true},
 		{"filter inline", mid + "," + inline, map[string]struct{}{inline: {}}, true, false},
 		{"filter mid", mid + "," + inline, map[string]struct{}{mid: {}}, false, true},

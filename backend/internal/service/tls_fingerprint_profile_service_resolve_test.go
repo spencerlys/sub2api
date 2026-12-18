@@ -208,7 +208,7 @@ func TestTLSProfileLogName(t *testing.T) {
 	require.Equal(t, "off", TLSProfileLogName(nil))
 	require.Equal(t, "unnamed", TLSProfileLogName(&tlsfingerprint.Profile{}))
 	require.Equal(t, "Built-in Default (Node.js 24.x)", TLSProfileLogName(productionBuiltin()))
-	require.Equal(t, "Built-in Claude Code 2.1.337", TLSProfileLogName(tlsfingerprint.ClaudeCodeProfile()))
+	require.Equal(t, "Built-in Claude Code 2.1.352", TLSProfileLogName(tlsfingerprint.ClaudeCodeProfile()))
 }
 
 // Random mode must keep each account on one profile, and adding a profile may only

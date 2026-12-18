@@ -8,8 +8,8 @@ const (
 )
 
 // Expected fingerprint of ClaudeCodeProfile(): the values observed from the real
-// Claude Code 2.1.337 CLI (Bun/BoringSSL) against a local listener.
+// Claude Code 2.1.352 CLI (Bun 1.5/BoringSSL) against a local listener.
 const (
-	expectedClaudeCodeJA4 = "t13d1713h1_5b57614c22b0_7f527383e249"
+	expectedClaudeCodeJA4 = "t13d1713h1_5b57614c22b0_cede769a2fb3"
 	expectedClaudeCodeJA3 = "1523504b38f0fae0d881d4b6554aac1b"
 )

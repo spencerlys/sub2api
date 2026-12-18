@@ -124,11 +124,11 @@ func defaultFingerprint() Fingerprint {
 	return Fingerprint{
 		UserAgent:               claude.DefaultUserAgent(),
 		StainlessLang:           "js",
-		StainlessPackageVersion: "0.94.0",
+		StainlessPackageVersion: claude.StainlessPackageVersion,
 		StainlessOS:             "Linux",
 		StainlessArch:           "arm64",
 		StainlessRuntime:        "node",
-		StainlessRuntimeVersion: "v24.3.0",
+		StainlessRuntimeVersion: claude.StainlessRuntimeVersion,
 	}
 }
 
@@ -221,6 +221,17 @@ func (s *IdentityService) GetOrCreateFingerprint(ctx context.Context, accountID 
 		// 版本闸门（如 Fable 5.1 要求 >= 2.1.251）永远过不去。自愈路径同样必须经过：
 		// 畸形缓存 + 合法但过旧的客户端 UA 首次读取就要落到下限，不能先落库一个
 		// 过旧版本、等下一次读取才纠正。
+		// The version floor keeps the cached UA at the newest CLI, so a real client
+		// rarely looks newer and the merge above rarely runs: x-stainless values built
+		// from our old defaults would stay stale forever (UA 2.1.352 + SDK 0.94.0, a
+		// pair no real CLI sends). Move such identities to the current defaults.
+		if healRetiredStainlessDefaults(cached) {
+			needWrite = true
+			logger.LegacyPrintf("service.identity",
+				"Updated retired x-stainless defaults for account %d to %s / %s", accountID,
+				cached.StainlessPackageVersion, cached.StainlessRuntimeVersion)
+		}
+
 		if flooredUA, changed := floorClaudeCLIUserAgentVersion(cached.UserAgent); changed {
 			cached.UserAgent = flooredUA
 			needWrite = true
@@ -288,6 +299,18 @@ func (s *IdentityService) createFingerprintFromHeaders(headers http.Header) *Fin
 	fp.StainlessRuntimeVersion = getHeaderOrDefault(headers, "X-Stainless-Runtime-Version", df.StainlessRuntimeVersion)
 
 	return fp
+}
+
+// healRetiredStainlessDefaults replaces the package and runtime versions when both
+// still hold our retired defaults. Values learned from a real client are kept.
+func healRetiredStainlessDefaults(fp *Fingerprint) bool {
+	if fp == nil || fp.StainlessPackageVersion != claude.RetiredStainlessPackageVersion ||
+		fp.StainlessRuntimeVersion != claude.RetiredStainlessRuntimeVersion {
+		return false
+	}
+	fp.StainlessPackageVersion = claude.StainlessPackageVersion
+	fp.StainlessRuntimeVersion = claude.StainlessRuntimeVersion
+	return true
 }
 
 // mergeHeadersIntoFingerprint 将请求头中实际存在的字段合并到现有指纹中（用于版本升级场景）
