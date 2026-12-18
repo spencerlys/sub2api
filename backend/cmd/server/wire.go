@@ -137,6 +137,7 @@ func provideCleanup(
 	openAIAutoReset *service.OpenAIQuotaAutoResetService,
 	promptAudit *securityaudit.PromptService,
 	pluginManager *service.PluginManager,
+	thinkingSignatureRegistry *service.ThinkingSignatureRegistry,
 ) func() {
 	return func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -164,6 +165,13 @@ func provideCleanup(
 			{"PluginManager", func() error {
 				if pluginManager != nil {
 					pluginManager.Stop()
+				}
+				return nil
+			}},
+			{"ThinkingSignatureRegistry", func() error {
+				// Flush queued issued-signature hashes while Redis is still open.
+				if thinkingSignatureRegistry != nil {
+					thinkingSignatureRegistry.Stop()
 				}
 				return nil
 			}},

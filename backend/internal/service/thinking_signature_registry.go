@@ -64,6 +64,7 @@ const (
 	ThinkingSignatureReasonUnavailable       = "registry_unavailable"
 	ThinkingSignatureReasonRecordingDisabled = "recording_disabled"
 	ThinkingSignatureReasonLookupFailed      = "lookup_failed"
+	ThinkingSignatureReasonRecentLoss        = "recent_record_loss"
 	ThinkingSignatureReasonTooMany           = "too_many_signatures"
 	ThinkingSignatureReasonAllKnown          = "all_known"
 	ThinkingSignatureReasonUnknown           = "unknown_signature"
@@ -88,6 +89,10 @@ type ThinkingSignatureRegistry struct {
 	ttl            atomic.Int64
 	dropped        atomic.Uint64
 	lastWarnAt     atomic.Int64
+	// lastLossAt is when a hash we issued was last lost (queue full or store
+	// write failed). Within one TTL of a loss an unknown signature may be ours,
+	// so strict groups fall back to the rectifier.
+	lastLossAt atomic.Int64
 
 	now func() time.Time
 
@@ -166,6 +171,7 @@ func (r *ThinkingSignatureRegistry) enqueue(hash string) {
 	case r.queue <- hash:
 	default:
 		n := r.dropped.Add(1)
+		r.noteLoss()
 		r.warnf("[ThinkingSignatureRegistry] record queue full, dropping signature hashes (dropped_total=%d)", n)
 	}
 }
@@ -219,8 +225,20 @@ func (r *ThinkingSignatureRegistry) write(hashes []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), thinkingSignatureStoreWriteTimeout)
 	defer cancel()
 	if err := r.store.MarkIssued(ctx, hashes, time.Duration(r.ttl.Load())); err != nil {
+		r.noteLoss()
 		r.warnf("[ThinkingSignatureRegistry] failed to store %d signature hashes: %v", len(hashes), err)
 	}
+}
+
+func (r *ThinkingSignatureRegistry) noteLoss() {
+	r.lastLossAt.Store(r.now().UnixNano())
+}
+
+// lossWithinTTL reports whether an issued hash was lost recently enough that it
+// could still be presented by a client.
+func (r *ThinkingSignatureRegistry) lossWithinTTL() bool {
+	last := r.lastLossAt.Load()
+	return last != 0 && r.now().UnixNano()-last < r.ttl.Load()
 }
 
 func (r *ThinkingSignatureRegistry) refreshSettings() {
@@ -270,6 +288,7 @@ type ThinkingSignatureDecision struct {
 //   - strict off: rectify (exactly today's behaviour, no lookup)
 //   - no signatures in the sent request: rectify
 //   - registry unavailable / recording disabled / lookup error: rectify (fail open)
+//   - an issued hash was lost within the last TTL: rectify (fail open)
 //   - every signature known: rectify
 //   - any signature unknown: do not rectify
 func (r *ThinkingSignatureRegistry) DecideSignatureRectify(ctx context.Context, strict bool, sentBody []byte) ThinkingSignatureDecision {
@@ -286,6 +305,10 @@ func (r *ThinkingSignatureRegistry) DecideSignatureRectify(ctx context.Context, 
 	if r.recordDisabled.Load() {
 		// Without recording the registry cannot vouch for anything; behave as before.
 		return ThinkingSignatureDecision{Rectify: true, Reason: ThinkingSignatureReasonRecordingDisabled, Checked: len(signatures)}
+	}
+	if r.lossWithinTTL() {
+		// Some of our own signatures may be missing from the store; keep today's behaviour.
+		return ThinkingSignatureDecision{Rectify: true, Reason: ThinkingSignatureReasonRecentLoss, Checked: len(signatures)}
 	}
 	if len(signatures) > maxThinkingSignaturesCheckedPerRequest {
 		// Unbounded lookups are not worth it; keep today's behaviour.
@@ -514,7 +537,8 @@ func (c *thinkingSignatureStreamCollector) emitSignature(sig []byte) {
 // policy to a thinking-signature 400. Out-of-scope requests (non-Anthropic account,
 // non-Claude model) always rectify as before.
 func (s *GatewayService) strictThinkingSignatureDecision(ctx context.Context, account *Account, model string, sentBody []byte) ThinkingSignatureDecision {
-	if account == nil || account.Platform != PlatformAnthropic || ResolveThinkingProtocol(model) != ThinkingProtocolAnthropicStrict {
+	// Bedrock responses are not recorded, so the registry cannot vouch for them.
+	if account == nil || account.Platform != PlatformAnthropic || account.IsBedrock() || ResolveThinkingProtocol(model) != ThinkingProtocolAnthropicStrict {
 		return ThinkingSignatureDecision{Rectify: true, Reason: ThinkingSignatureReasonStrictOff}
 	}
 	strict := false

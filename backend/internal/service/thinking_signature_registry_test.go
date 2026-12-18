@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/stretchr/testify/require"
 )
 
@@ -419,4 +420,61 @@ func TestRectifierSettingsSignatureRegistryDefaults(t *testing.T) {
 
 	s.SignatureRegistryTTLDays = 10_000
 	require.Equal(t, MaxSignatureRegistryTTLDays, s.EffectiveSignatureRegistryTTLDays())
+}
+
+// A lost issued hash (full queue or failed store write) could belong to a
+// genuine conversation, so strict groups rectify until that hash would have
+// expired anyway.
+func TestDecideSignatureRectify_FailsOpenAfterRecordLoss(t *testing.T) {
+	ctx := context.Background()
+	body := []byte(strictTestRequestTwoSigs)
+	now := time.Unix(1_700_000_000, 0)
+
+	for name, lose := range map[string]func(*ThinkingSignatureRegistry, *memThinkingSignatureStore){
+		"queue full": func(reg *ThinkingSignatureRegistry, _ *memThinkingSignatureStore) {
+			for i := 0; i <= thinkingSignatureRecordQueueSize; i++ {
+				reg.enqueue("h")
+			}
+		},
+		"store write failed": func(reg *ThinkingSignatureRegistry, store *memThinkingSignatureStore) {
+			store.markErr = errors.New("redis down")
+			reg.write([]string{"h"})
+			store.markErr = nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := newMemThinkingSignatureStore()
+			store.add("known-1")
+			reg := newThinkingSignatureRegistry(store, nil)
+			reg.now = func() time.Time { return now }
+
+			require.False(t, reg.DecideSignatureRectify(ctx, true, body).Rectify, "no loss yet: unknown signature is rejected")
+
+			lose(reg, store)
+			d := reg.DecideSignatureRectify(ctx, true, body)
+			require.True(t, d.Rectify)
+			require.Equal(t, ThinkingSignatureReasonRecentLoss, d.Reason)
+
+			now = now.Add(thinkingSignatureDefaultTTL + time.Second)
+			require.False(t, reg.DecideSignatureRectify(ctx, true, body).Rectify, "strict again once a lost hash would have expired")
+			now = time.Unix(1_700_000_000, 0)
+		})
+	}
+}
+
+func TestStrictThinkingSignatureDecision_SkipsBedrock(t *testing.T) {
+	store := newMemThinkingSignatureStore()
+	svc := &GatewayService{thinkingSignatureRegistry: newThinkingSignatureRegistry(store, nil)}
+	ctx := context.WithValue(context.Background(), ctxkey.Group, &Group{StrictThinkingSignatures: true})
+	model := "claude-opus-5-5"
+	require.Equal(t, ThinkingProtocolAnthropicStrict, ResolveThinkingProtocol(model))
+
+	oauth := &Account{Platform: PlatformAnthropic, Type: AccountTypeOAuth}
+	require.False(t, svc.strictThinkingSignatureDecision(ctx, oauth, model, []byte(strictTestRequestTwoSigs)).Rectify)
+
+	lookups := store.lookupCalls
+	bedrock := &Account{Platform: PlatformAnthropic, Type: AccountTypeBedrock}
+	d := svc.strictThinkingSignatureDecision(ctx, bedrock, model, []byte(strictTestRequestTwoSigs))
+	require.True(t, d.Rectify)
+	require.Equal(t, lookups, store.lookupCalls, "bedrock signatures are never looked up")
 }
