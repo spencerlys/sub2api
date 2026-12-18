@@ -729,6 +729,7 @@ func partialStreamUsageResult(c *gin.Context, resp *http.Response, streamResult 
 		RequestID:                     resp.Header.Get("x-request-id"),
 		UpstreamHeaders:               resp.Header,
 		Usage:                         *streamResult.usage,
+		AccountUsage:                  injectedUsageAdjusterFromContext(c).accountUsage(*streamResult.usage),
 		Model:                         model,
 		UpstreamModel:                 upstreamModel,
 		UpstreamResponseModel:         observedUpstreamResponseModel(c),
@@ -1130,6 +1131,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		// Injected-prompt usage offset: rewrite only the usage numbers of the
 		// outgoing payload and bill from that same payload.
 		if injectedUsage != nil && (eventType == "message_start" || eventType == "message_delta") {
+			injectedUsage.noteUpstreamPatch(usagePatch)
 			if adjusted, changed := injectedUsage.adjustSSEData(eventType, []byte(outData)); changed {
 				var adjustedEvent map[string]any
 				if err := json.Unmarshal(adjusted, &adjustedEvent); err == nil {

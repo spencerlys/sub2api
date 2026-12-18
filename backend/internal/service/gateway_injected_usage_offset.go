@@ -215,6 +215,39 @@ type injectedUsageAdjuster struct {
 	planned  bool
 	plan     injectedUsagePlan
 	original injectedUsageCounts
+
+	// upstream is the usage as the upstream reported it, merged the same way as
+	// the billed usage; touched once any usage was seen.
+	upstream ClaudeUsage
+	touched  bool
+}
+
+// noteUpstreamPatch records an SSE usage patch before it is adjusted.
+func (a *injectedUsageAdjuster) noteUpstreamPatch(patch *sseUsagePatch) {
+	if a == nil || patch == nil {
+		return
+	}
+	mergeSSEUsagePatch(&a.upstream, patch)
+	a.touched = true
+}
+
+// accountUsage returns the usage the account really served: billed with the
+// adjusted token fields replaced by the upstream values. nil when nothing was
+// adjusted.
+func (a *injectedUsageAdjuster) accountUsage(billed ClaudeUsage) *ClaudeUsage {
+	if a == nil || !a.touched {
+		return nil
+	}
+	out := billed
+	out.InputTokens = a.upstream.InputTokens
+	out.CacheReadInputTokens = a.upstream.CacheReadInputTokens
+	out.CacheCreationInputTokens = a.upstream.CacheCreationInputTokens
+	out.CacheCreation5mTokens = a.upstream.CacheCreation5mTokens
+	out.CacheCreation1hTokens = a.upstream.CacheCreation1hTokens
+	if out == billed {
+		return nil
+	}
+	return &out
 }
 
 func (a *injectedUsageAdjuster) shapeName() string {
@@ -268,6 +301,7 @@ func (a *injectedUsageAdjuster) adjustNonStreamBody(body []byte, usage *ClaudeUs
 	if a == nil || usage == nil {
 		return body
 	}
+	a.upstream, a.touched = *usage, true
 	before, present := readInjectedUsageCounts(body, "usage")
 	if !present.any() {
 		a.logSkipped("non_stream", "no_usage", before)

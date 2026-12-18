@@ -707,7 +707,11 @@ type ForwardResult struct {
 	// UpstreamHeaders 是直接上游的响应头，用于按账户配置解析上游请求标识。
 	UpstreamHeaders http.Header
 	Usage           ClaudeUsage
-	Model           string
+	// AccountUsage is the usage the upstream reported when the injected-prompt
+	// offset rewrote Usage for the client (nil otherwise). Account-side cost
+	// (account stats, owner settlement) follows what the account really served.
+	AccountUsage *ClaudeUsage
+	Model        string
 	// UpstreamModel is the actual upstream model after mapping.
 	// Prefer empty when it is identical to Model; persistence normalizes equal values away as no-op mappings.
 	UpstreamModel string

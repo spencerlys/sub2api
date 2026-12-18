@@ -906,10 +906,16 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 			account.ID, *apiKey.GroupID, result.UpstreamModel, result.Model,
 			// Anthropic's input_tokens excludes cache_read and cache_creation (billed separately);
 			// OpenAI gateway uses actualInputTokens which also excludes cache_read for the same reason.
-			result.Usage.billingUsageTokens(),
+			result.accountStatsUsage().billingUsageTokens(),
 			cost.TotalCost-cacheStorageCost-webSearchCost, pricingAt,
 			accountStatsLongContextPricingEnabled(nil), result.upstreamPriceFactor(),
 		)
+		if result.AccountUsage != nil && usageLog.AccountStatsCost == nil {
+			// The client was billed the offset-adjusted usage. Without a channel rule
+			// the account cost would fall back to that customer total, so price the
+			// upstream usage at the default model price instead.
+			usageLog.AccountStatsCost = accountStatsDefaultPrice(s.billingService, usageLog, result, pricingAt)
+		}
 		// 账号统计定价只覆盖 token 部分；存储费与 web search 按次费按官方价叠加。
 		addCacheStorageToAccountStatsCost(usageLog, cacheStorageCost+webSearchCost)
 	}
@@ -1589,4 +1595,34 @@ func optionalSubscriptionID(subscription *UserSubscription) *int64 {
 		return &subscription.ID
 	}
 	return nil
+}
+
+// accountStatsUsage is the usage the account served: the upstream numbers when
+// the injected-prompt offset changed what the client was billed, else Usage.
+func (r *ForwardResult) accountStatsUsage() ClaudeUsage {
+	if r.AccountUsage != nil {
+		return *r.AccountUsage
+	}
+	return r.Usage
+}
+
+// accountStatsDefaultPrice prices the usage the account served at the default
+// model price (times the upstream price factor), or nil when no price is known.
+func accountStatsDefaultPrice(bs *BillingService, usageLog *UsageLog, result *ForwardResult, pricingAt time.Time) *float64 {
+	if bs == nil || result == nil {
+		return nil
+	}
+	model := result.UpstreamModel
+	if model == "" {
+		model = result.Model
+	}
+	serviceTier := ""
+	if usageLog != nil && usageLog.ServiceTier != nil {
+		serviceTier = *usageLog.ServiceTier
+	}
+	cost := tryModelFilePricing(bs, model, result.accountStatsUsage().billingUsageTokens(), serviceTier, pricingAt, accountStatsLongContextPricingEnabled(nil))
+	if cost != nil && result.upstreamPriceFactor() > 0 {
+		*cost *= result.upstreamPriceFactor()
+	}
+	return cost
 }

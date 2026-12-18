@@ -217,6 +217,7 @@ func TestForwardInjectedUsageOffset(t *testing.T) {
 			out := runInjectedUsageForward(t, injectedUsageForwardCase{stream: stream, requestBody: injectedUsageThirdPartyRequest, upstreamPayload: payload})
 			require.Equal(t, payload(stream), out.clientBody)
 			require.Equal(t, 1508, out.result.Usage.InputTokens)
+			require.Nil(t, out.result.AccountUsage, "no adjustment, no separate account usage")
 			require.Contains(t, out.wireBodies[0], "You are Claude Code", "mimic injection ran")
 		})
 
@@ -228,6 +229,8 @@ func TestForwardInjectedUsageOffset(t *testing.T) {
 			visible := requireBilledEqualsClientVisible(t, on, stream)
 			require.Equal(t, 1508-injectedUsageTestOffset, visible.Input)
 			require.Equal(t, 1508-injectedUsageTestOffset, on.result.Usage.InputTokens)
+			require.NotNil(t, on.result.AccountUsage)
+			require.Equal(t, 1508, on.result.AccountUsage.InputTokens, "account cost keeps the upstream input")
 			// Only the input_tokens numbers differ from the upstream bytes.
 			want := strings.ReplaceAll(payload(stream), `"input_tokens":1508`, fmt.Sprintf(`"input_tokens":%d`, 1508-injectedUsageTestOffset))
 			require.Equal(t, want, on.clientBody)
@@ -284,6 +287,13 @@ func TestForwardInjectedUsageOffset(t *testing.T) {
 			out := runInjectedUsageForward(t, injectedUsageForwardCase{groupFlag: true, stream: stream, requestBody: injectedUsageThirdPartyRequest, upstreamPayload: cachePayload})
 			visible := requireBilledEqualsClientVisible(t, out, stream)
 			require.Equal(t, injectedUsageCounts{Input: 20 + 100 + 9000 - injectedUsageTestOffset}, visible)
+			// The account served the upstream split; its cost follows that, not the client's.
+			require.NotNil(t, out.result.AccountUsage)
+			require.Equal(t, 20, out.result.AccountUsage.InputTokens)
+			require.Equal(t, 100, out.result.AccountUsage.CacheCreationInputTokens)
+			require.Equal(t, 9000, out.result.AccountUsage.CacheReadInputTokens)
+			require.Equal(t, out.result.Usage.OutputTokens, out.result.AccountUsage.OutputTokens)
+			require.Equal(t, 9000, out.result.accountStatsUsage().CacheReadInputTokens)
 		})
 
 		t.Run(name+"/client sent no cache_control, hash mismatch: caches not folded", func(t *testing.T) {
