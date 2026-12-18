@@ -157,7 +157,8 @@ function withoutAnthropicControls(
   id: AccountTierPresetId = def.id,
   badgeTone: AccountTierPresetDefinition['badgeTone'] = def.badgeTone
 ): AccountTierPresetDefinition {
-  return { id, badgeTone, defaults: { ...def.defaults, ...NO_ANTHROPIC_CONTROLS } }
+  // The built-in TLS profiles copy the Claude Code client, so other providers start with it off.
+  return { id, badgeTone, defaults: { ...def.defaults, ...NO_ANTHROPIC_CONTROLS, enable_tls_fingerprint: false } }
 }
 
 const ULTRA5 = withoutAnthropicControls(MAX5, 'ultra5', 'purple')
@@ -218,7 +219,7 @@ export const PROVIDER_TIER_PRESETS: Record<TierProvider, AccountTierPresetDefini
   openai: [WARMUP, PRO, ULTRA5, ULTRA20, TIER2_API].map((d) => withoutAnthropicControls(d)),
   gemini: [WARMUP, PRO, ULTRA5, ULTRA20, TIER2_API].map((d) => withoutAnthropicControls(d)),
   // Grok OAuth must stay single-stream; Pro (concurrency 2) is not offered.
-  grok: [GROK_OAUTH, TIER2_API].map(clonePreset),
+  grok: [GROK_OAUTH, TIER2_API].map((d) => withoutAnthropicControls(d)),
   other: [PRO, MAX5, MAX20, TIER2_API].map((d) => withoutAnthropicControls(d))
 }
 

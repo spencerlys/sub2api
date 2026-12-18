@@ -134,7 +134,7 @@ const sampleAccounts = [
     priority: 1,
     concurrency: 1,
     load_factor: null,
-    extra: { enable_tls_fingerprint: true }
+    extra: { enable_tls_fingerprint: false }
   },
   {
     id: 70,
@@ -146,7 +146,7 @@ const sampleAccounts = [
     priority: 1,
     concurrency: 8,
     load_factor: 15,
-    extra: { enable_tls_fingerprint: true }
+    extra: { enable_tls_fingerprint: false }
   },
   {
     id: 72,
@@ -397,10 +397,12 @@ describe('AccountTierPresetsView (Admin-only)', () => {
     expect(a.warmup!.base_rpm).toBeLessThanOrEqual(a.pro!.base_rpm)
     expect(a.warmup!.window_cost_limit).toBeLessThanOrEqual(a.pro!.window_cost_limit)
     expect(a.warmup!.load_factor).toBeLessThanOrEqual(a.pro!.load_factor)
-    // Anthropic-only controls are zero for every other provider.
+    // Anthropic-only controls are zero for every other provider, and the
+    // Claude Code TLS fingerprint starts off outside Anthropic.
     for (const provider of ['antigravity', 'openai', 'gemini', 'grok', 'other'] as const) {
       for (const { id, defaults: v } of PROVIDER_TIER_PRESETS[provider]) {
         expect([v.max_sessions, v.base_rpm, v.window_cost_limit], `${provider}.${id}`).toEqual([0, 0, 0])
+        expect(v.enable_tls_fingerprint, `${provider}.${id}`).toBe(false)
       }
     }
   })
@@ -441,7 +443,7 @@ describe('AccountTierPresetsView (Admin-only)', () => {
       priority: 1,
       concurrency: 5,
       load_factor: 8,
-      extra: { enable_tls_fingerprint: true }
+      extra: { enable_tls_fingerprint: false }
     })
   })
 

@@ -312,7 +312,6 @@ func (h *GrokOAuthHandler) CreateAccountFromOAuth(c *gin.Context) {
 		Platform:    service.PlatformGrok,
 		Type:        service.AccountTypeOAuth,
 		Credentials: credentials,
-		Extra:       map[string]any{"enable_tls_fingerprint": true},
 		ProxyID:     req.ProxyID,
 		Concurrency: concurrency,
 		Priority:    priority,

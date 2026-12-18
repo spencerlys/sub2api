@@ -5485,6 +5485,16 @@ watch(
   }
 )
 
+// The built-in TLS profiles copy the Claude Code (Node.js) client, so only Anthropic
+// accounts start with the fingerprint on. On other platforms it would pair a Node.js
+// handshake with another client's headers; admins can still turn it on with a matching profile.
+watch(
+  () => form.platform,
+  (platform) => {
+    tlsFingerprintEnabled.value = platform === 'anthropic' ? newAccountTierLimits().tlsFingerprintEnabled : false
+  }
+)
+
 const currentCreateFormLimits = (): CreateFormLimits => ({
   priority: form.priority,
   concurrency: form.concurrency,

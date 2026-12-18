@@ -208,7 +208,7 @@ func TestCreateAccountAppliesOptimalDefaultsAcrossPlatforms(t *testing.T) {
 		require.Equal(t, 1, grokAcc.Concurrency)
 		require.Nil(t, grokAcc.LoadFactor)
 		require.Equal(t, 1, grokAcc.Priority)
-		require.Equal(t, true, grokAcc.Extra["enable_tls_fingerprint"])
+		require.NotContains(t, grokAcc.Extra, "enable_tls_fingerprint")
 
 		agAcc, err := svc.CreateAccount(context.Background(), &CreateAccountInput{
 			Name:                 "ag-oauth",
@@ -241,7 +241,7 @@ func TestCreateAccountAppliesOptimalDefaultsAcrossPlatforms(t *testing.T) {
 		require.NotNil(t, kimiCodingAcc.LoadFactor)
 		require.Equal(t, 15, *kimiCodingAcc.LoadFactor)
 		require.Equal(t, 1, kimiCodingAcc.Priority)
-		require.Equal(t, true, kimiCodingAcc.Extra["enable_tls_fingerprint"])
+		require.NotContains(t, kimiCodingAcc.Extra, "enable_tls_fingerprint")
 
 		kimiPaygAcc, err := svc.CreateAccount(context.Background(), &CreateAccountInput{
 			Name:                 "kimi-payg",
@@ -255,7 +255,7 @@ func TestCreateAccountAppliesOptimalDefaultsAcrossPlatforms(t *testing.T) {
 		require.NotNil(t, kimiPaygAcc.LoadFactor)
 		require.Equal(t, 60, *kimiPaygAcc.LoadFactor)
 		require.Equal(t, 2, kimiPaygAcc.Priority)
-		require.Equal(t, true, kimiPaygAcc.Extra["enable_tls_fingerprint"])
+		require.NotContains(t, kimiPaygAcc.Extra, "enable_tls_fingerprint")
 
 		openCodeGoAcc, err := svc.CreateAccount(context.Background(), &CreateAccountInput{
 			Name:                 "opencode-go",

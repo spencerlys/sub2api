@@ -374,7 +374,6 @@ func (h *OpenAIOAuthHandler) CreateAccountFromOAuth(c *gin.Context) {
 		Platform:    platform,
 		Type:        "oauth",
 		Credentials: credentials,
-		Extra:       map[string]any{"enable_tls_fingerprint": true},
 		ProxyID:     req.ProxyID,
 		Concurrency: concurrency,
 		LoadFactor:  loadFactor,

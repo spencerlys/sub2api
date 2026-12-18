@@ -476,8 +476,10 @@ func applyOptimalAccountCreateDefaults(account *Account, fillDefaultLoadFactor b
 		account.Extra = make(map[string]any)
 	}
 	isBedrock := account.Platform == PlatformAnthropic && account.Type == AccountTypeBedrock
-	// Antigravity 不使用 TLS 指纹（见 Account.IsTLSFingerprintEnabled），不写入默认开关。
-	if !isBedrock && account.Platform != PlatformAntigravity {
+	// Only Anthropic accounts default to the TLS fingerprint: the built-in profiles copy
+	// the Claude Code (Node.js) client. Elsewhere a Node.js handshake next to another
+	// client's headers (Codex, Grok, Gemini, ...) is a mismatch, so it stays opt-in.
+	if !isBedrock && account.Platform == PlatformAnthropic {
 		if _, exists := account.Extra["enable_tls_fingerprint"]; !exists {
 			account.Extra["enable_tls_fingerprint"] = true
 		}
