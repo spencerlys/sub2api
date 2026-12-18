@@ -519,6 +519,11 @@ func (s *GatewayService) handleErrorResponse(ctx context.Context, resp *http.Res
 		statusCode = http.StatusTooManyRequests
 		errType = "rate_limit_error"
 		errMsg = "Upstream rate limit exceeded, please retry later"
+		// Retrying never helps a paid add-on without credits; say what Anthropic said
+		// (message only, not the organization details).
+		if upstreamMsg != "" && isAnthropicFeatureCreditsRequired(resp.StatusCode, body) {
+			errMsg = upstreamMsg
+		}
 	case 529:
 		statusCode = http.StatusServiceUnavailable
 		errType = "overloaded_error"

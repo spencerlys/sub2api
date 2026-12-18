@@ -804,6 +804,19 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		return s.handleErrorResponse(ctx, resp, c, account, reqModel)
 	}
 
+	// Paid add-on without credits (fast mode): a request-level rejection that every
+	// account without the add-on repeats, so return it instead of failing over.
+	// Fable keeps failing over: its credits differ per account and its model-level
+	// pause makes the next pick skip the accounts without them.
+	if resp.StatusCode == http.StatusTooManyRequests && account.Platform == PlatformAnthropic && !isAnthropicFableModel(reqModel) {
+		respBody, _ := s.readUpstreamErrorBody(resp)
+		_ = resp.Body.Close()
+		resp.Body = io.NopCloser(bytes.NewReader(respBody))
+		if isAnthropicFeatureCreditsRequired(resp.StatusCode, respBody) {
+			return s.handleErrorResponse(ctx, resp, c, account, reqModel)
+		}
+	}
+
 	// 处理重试耗尽的情况
 	if resp.StatusCode >= 400 && s.shouldRetryUpstreamError(account, resp.StatusCode) {
 		if s.shouldFailoverUpstreamError(resp.StatusCode) {

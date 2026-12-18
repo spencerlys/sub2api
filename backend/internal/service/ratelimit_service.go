@@ -390,6 +390,15 @@ func (s *RateLimitService) HandleUpstreamError(ctx context.Context, account *Acc
 		if fableCreditsRequired || fableLimited {
 			return false
 		}
+		// A paid add-on without credits (fast mode) is a request-level rejection:
+		// the account's allowance is intact, so it must not be benched until the
+		// credit reset. An explicitly rejected 5h/7d window (above) still wins.
+		if isAnthropicFeatureCreditsRequired(statusCode, responseBody) {
+			slog.Info("anthropic_feature_credits_required_no_account_limit",
+				"account_id", account.ID,
+				"message", truncateForLog([]byte(extractUpstreamErrorMessage(responseBody)), 160))
+			return false
+		}
 	}
 
 	// 先尝试临时不可调度规则（401 仅限非凭据级且命中显式模型级规则）
