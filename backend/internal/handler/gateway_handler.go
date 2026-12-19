@@ -1233,6 +1233,14 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			}
 
 			if err != nil {
+				// Known-invalid request answered locally (never sent upstream): 400, no failover.
+				var knownInvalidErr *service.KnownInvalidRequestError
+				if errors.As(err, &knownInvalidErr) {
+					service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalPolicyDenied)
+					h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", knownInvalidErr.Message)
+					return
+				}
+
 				// Beta policy block: return 400 immediately, no failover
 				var betaBlockedErr *service.BetaBlockedError
 				if errors.As(err, &betaBlockedErr) {

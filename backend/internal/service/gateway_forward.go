@@ -233,6 +233,12 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		c.Set(longContextRequestedKey, parsed.LongContextRequested)
 	}
 
+	// Answer requests Anthropic is known to reject with its own 400 here, so an
+	// OAuth account never sends them (runs after the beta policy is cached).
+	if err := s.rejectKnownInvalidAnthropicRequest(ctx, c, account, parsed, validationModel); err != nil {
+		return nil, err
+	}
+
 	body := parsed.Body.Bytes()
 	replaceBody := func(next []byte) error {
 		if err := parsed.ReplaceBody(next); err != nil {
@@ -262,11 +268,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	// 最低缓存门槛，导致系统级缓存失效）。
 	//
 	// 对于非 Claude Code 的第三方客户端（opencode 等），仍然走完整 mimicry。
-	var clientUserAgent string
-	if c != nil {
-		clientUserAgent = c.GetHeader("User-Agent")
-	}
-	isClaudeCode := IsClaudeCodeClient(ctx) || isClaudeCodeClient(clientUserAgent, parsed.MetadataUserID)
+	isClaudeCode := detectClaudeCodeClient(ctx, c, parsed, body)
 
 	// 补充判定：上游 API 网关（如 new-api）转发真实 Claude Code 流量时，
 	// UA 会变成 Go-http-client 但 body 保留了完整的 Claude Code 特征
@@ -274,9 +276,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	// 重写 system prompt，会破坏 Anthropic prompt cache 的前缀匹配——
 	// 导致 messages 级缓存永远 miss、cache_creation 每轮全量重写。
 	// 通过检查 body 中的 billing attribution block 来识别被代理的真实 CC 流量。
-	if !isClaudeCode && parsed.MetadataUserID != "" {
-		isClaudeCode = systemHasBillingAttributionBlock(body)
-	}
+	// （detectClaudeCodeClient 已包含此判定。）
 
 	shouldMimicClaudeCode := account.IsOAuth() && !isClaudeCode
 
